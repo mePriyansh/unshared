@@ -1,0 +1,11 @@
+# compiled binary - `go build` names it after the module
+/unshared
+
+# container rootfs and overlayfs working dirs.
+# `docker export` writes hundreds of root-owned files here, including device
+# nodes git cannot represent. the README says how to recreate it.
+/rootfs/
+/lower/
+/upper/
+/work/
+/merged/
