@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"slices"
 )
 
@@ -83,6 +84,22 @@ func main() {
 
 		fmt.Printf("After parse: %+v\n", cfg)
 
+		// 1. Build the list: os.Args from element 2 to the end, with child in front.
+		var input []string
+		input = append(input, "child")
+		input = append(input, os.Args[2:]...)
+		cmd := exec.Command("/proc/self/exe", input...)
+		// 2. Connect the three streams to the parent's own.
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		// 3. Run, which also waits.
+		err := cmd.Run()
+		// 4. If there's an error print it
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Command finished with error: %v\n", err)
+		}
+
 	case "inspect":
 		var cfg inspectConfig
 		inspectCmd := flag.NewFlagSet("inspect", flag.ExitOnError)
@@ -98,8 +115,8 @@ func main() {
 		fmt.Printf("After Parse: %+v \n", cfg)
 
 	case "child":
-		fmt.Fprintln(os.Stderr, "Child is internal. Please check README")
-		os.Exit(1)
+		// 1. Print its own os.Args, all of it
+		fmt.Println(os.Args)
 
 	case "--help":
 		usage(os.Stdout)

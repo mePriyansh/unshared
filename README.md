@@ -4,8 +4,10 @@ A container runtime built directly on Linux kernel primitives, and an inspector
 for the isolation state of any running process.
 
 **What it does today:** parses the command line for both verbs and prints the
-parsed configuration. It creates no namespaces, mounts nothing, and executes
-nothing. Everything below marked `Not started` is not yet built.
+parsed configuration. `run` then starts a second copy of itself as a hidden
+`child` process and hands it everything after `run`; the child prints what it
+received. It creates no namespaces yet, mounts nothing, and does not run your
+command. Everything below marked `Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
 assembled out of namespaces, an overlay filesystem, `pivot_root` and cgroups,
@@ -42,13 +44,17 @@ unshared run [OPTIONS] -- COMMAND
 unshared inspect PID [--json] [--watch]
 ```
 
-Today both verbs stop after parsing. This is the whole of what `run` currently
-does:
+Today `inspect` stops after parsing. `run` parses, then re-executes its own
+binary through `/proc/self/exe` as a hidden `child` and hands it everything after
+`run`. This is the whole of what `run` currently does:
 
 ```
 $ unshared run --hostname box --memory 256M -- /bin/sh
 After parse: {Rootfs:./rootfs Memory:256M Hostname:box Net:host Cpus:0.5 Pids:0 Command:[/bin/sh]}
+[/proc/self/exe child --hostname box --memory 256M -- /bin/sh]
 ```
+
+The second line is printed by the child: its own `os.Args`, element 0 first.
 
 ### `--` is required
 
@@ -77,7 +83,7 @@ its row reads Done.
 | # | Component | What it will do | Status |
 |---|---|---|---|
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
-| A2 | Namespace creation | Give the process its own PID and UTS namespaces | Not started |
+| A2 | Namespace creation | Give the process its own PID and UTS namespaces | In progress - step 1 of 5, the re-exec as `child` |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | Not started |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
