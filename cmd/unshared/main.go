@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"syscall"
 )
 
 type runConfig struct {
@@ -89,6 +90,8 @@ func main() {
 		input = append(input, "child")
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
+		// Request new PID and UTS namespaces for the child
+		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS}
 		// 2. Connect the three streams to the parent's own.
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
@@ -117,6 +120,20 @@ func main() {
 	case "child":
 		// 1. Print its own os.Args, all of it
 		fmt.Println(os.Args)
+		// Print its own pid and uts links - what each points to
+		pidValue, pidError := os.Readlink("/proc/self/ns/pid")
+		if pidError == nil {
+			fmt.Println(pidValue)
+		} else {
+			fmt.Fprintln(os.Stderr, "The child pid failed with error:", pidError)
+		}
+
+		utsValue, utsError := os.Readlink("/proc/self/ns/uts")
+		if utsError == nil {
+			fmt.Println(utsValue)
+		} else {
+			fmt.Fprintln(os.Stderr, "The child uts failed with error:", utsError)
+		}
 
 	case "--help":
 		usage(os.Stdout)
