@@ -6,7 +6,8 @@ for the isolation state of any running process.
 **What it does today:** parses the command line for both verbs and prints the
 parsed configuration. `run` then starts a second copy of itself as a hidden
 `child` process, in its own new PID and UTS namespaces, and hands it everything
-after `run`. The child prints what it received, then its own PID and UTS
+after `run`. The child prints what it received, parses it with the same flags
+as `run` and prints its own parsed configuration, then prints its own PID and UTS
 namespace links, so they can be compared with the host's. `run` needs root for
 now. It does not set the hostname yet, mounts nothing, and does not run your
 command. Everything below marked `Not started` is not yet built.
@@ -57,14 +58,17 @@ currently does:
 $ sudo unshared run --hostname box --memory 256M -- /bin/sh
 After parse: {Rootfs:./rootfs Memory:256M Hostname:box Net:host Cpus:0.5 Pids:0 Command:[/bin/sh]}
 [/proc/self/exe child --hostname box --memory 256M -- /bin/sh]
+Child parses: {Rootfs:./rootfs Memory:256M Hostname:box Net:host Cpus:0.5 Pids:0 Command:[/bin/sh]}
 pid:[4026533513]
 uts:[4026533512]
 ```
 
-The second line is printed by the child: its own `os.Args`, element 0 first. The
-last two are the child's namespace links. Compare them with `ls -l /proc/self/ns/`
-on the host - a different number means a different namespace. The numbers change
-on every run.
+Everything after the first line is printed by the child: its own `os.Args`,
+element 0 first; its own parse of them, which should match the parent's
+`After parse:` line exactly - a difference would mean the child's copy of the
+flags has drifted from `run`'s; and its two namespace links. Compare the links
+with `ls -l /proc/self/ns/` on the host - a different number means a different
+namespace. The numbers change on every run.
 
 Without root, the kernel refuses to create the namespaces and the child never
 starts:
@@ -102,7 +106,7 @@ its row reads Done.
 | # | Component | What it will do | Status |
 |---|---|---|---|
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
-| A2 | Namespace creation | Give the process its own PID and UTS namespaces | In progress - step 2 of 5: the child gets its own PID and UTS namespaces, as root |
+| A2 | Namespace creation | Give the process its own PID and UTS namespaces | In progress - the child has its own PID and UTS namespaces, as root, and parses its own flags; setting the hostname is next |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | Not started |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |

@@ -10,7 +10,7 @@ import (
 	"syscall"
 )
 
-type runConfig struct {
+type Config struct {
 	Rootfs, Memory, Hostname, Net string
 	Cpus                          float64
 	Pids                          int64
@@ -44,7 +44,7 @@ func main() {
 	switch os.Args[1] {
 
 	case "run":
-		var cfg runConfig
+		var cfg Config
 		runCmd := flag.NewFlagSet("run", flag.ExitOnError)
 		runCmd.StringVar(&cfg.Rootfs, "rootfs", "./rootfs", "rootfs directory")
 		runCmd.StringVar(&cfg.Memory, "memory", "256M", "memory limit")
@@ -120,6 +120,30 @@ func main() {
 	case "child":
 		// 1. Print its own os.Args, all of it
 		fmt.Println(os.Args)
+		// The flags: a copy of run's flag set, its flag lines, and the config they fill
+		// Find -- in the child's os.Args
+		// Parse from element 2 up to --, the same range as run, because child sits where run was
+		// Print Child parses: ... followed by the parsed value and should be same as Parent's parse and any drift means there is issue
+
+		var cfg Config
+		childCmd := flag.NewFlagSet("child", flag.ExitOnError)
+		childCmd.StringVar(&cfg.Rootfs, "rootfs", "./rootfs", "rootfs directory")
+		childCmd.StringVar(&cfg.Memory, "memory", "256M", "memory limit")
+		childCmd.Float64Var(&cfg.Cpus, "cpus", 0.5, "CPU limit")
+		//pids — 0 means unlimited; skip writing pids.max when 0, because writing 0 means no processes at all
+		childCmd.Int64Var(&cfg.Pids, "pids", 0, "max processes, 0 means unlimited")
+		//hostname — empty means do not call sethostname; a new UTS namespace inherits a copy of the parent's hostname
+		childCmd.StringVar(&cfg.Hostname, "hostname", "", "UTS hostname, empty leaves the host's")
+		//net — host is the default CLONE_NEWNET, afterwards none will be default
+		childCmd.StringVar(&cfg.Net, "net", "host", "network mode, host only till CLONE_NEWNET")
+		dashIdx := slices.Index(os.Args, "--")
+
+		cfg.Command = os.Args[dashIdx+1:]
+
+		childCmd.Parse(os.Args[2:dashIdx])
+
+		fmt.Printf("Child parses: %+v\n", cfg)
+
 		// Print its own pid and uts links - what each points to
 		pidValue, pidError := os.Readlink("/proc/self/ns/pid")
 		if pidError == nil {
@@ -134,7 +158,6 @@ func main() {
 		} else {
 			fmt.Fprintln(os.Stderr, "The child uts failed with error:", utsError)
 		}
-
 	case "--help":
 		usage(os.Stdout)
 
