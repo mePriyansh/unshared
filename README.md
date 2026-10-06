@@ -8,9 +8,12 @@ parsed configuration. `run` then starts a second copy of itself as a hidden
 `child` process, in its own new PID and UTS namespaces, and hands it everything
 after `run`. The child prints what it received, parses it with the same flags
 as `run` and prints its own parsed configuration, then prints its own PID and UTS
-namespace links, so they can be compared with the host's. `run` needs root for
-now. It does not set the hostname yet, mounts nothing, and does not run your
-command. Everything below marked `Not started` is not yet built.
+namespace links, so they can be compared with the host's. The child refuses to
+run unless it is PID 1 - the first process of the new PID namespace that only
+`run` creates - so `unshared child` typed by hand exits with an error instead of
+acting on the host. `run` needs root for now. It does not set the hostname yet,
+mounts nothing, and does not run your command. Everything below marked
+`Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
 assembled out of namespaces, an overlay filesystem, `pivot_root` and cgroups,

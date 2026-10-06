@@ -118,6 +118,15 @@ func main() {
 		fmt.Printf("After Parse: %+v \n", cfg)
 
 	case "child":
+		// use Getpid and then check if PID is 1 or not and if 1 then its correct
+		childPid := os.Getpid()
+		// Print error to stderr
+		if childPid != 1 {
+			fmt.Fprintln(os.Stderr, "Error: command will modify host's settings, need to use unshared run")
+			// Exiting with 1 if it failed
+			os.Exit(1)
+		}
+
 		// 1. Print its own os.Args, all of it
 		fmt.Println(os.Args)
 		// The flags: a copy of run's flag set, its flag lines, and the config they fill
