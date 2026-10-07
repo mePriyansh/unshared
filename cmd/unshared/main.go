@@ -187,6 +187,13 @@ func main() {
 		} else {
 			fmt.Println("Child's Hostname:", hostReadValue)
 		}
+		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
+		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
+		// 2. If that line ever returns, print the error and exit 1.
+		if childSwapErr != nil {
+			fmt.Fprintln(os.Stderr, childSwapErr, "caused the fail")
+			os.Exit(1)
+		}
 
 	case "--help":
 		usage(os.Stdout)
