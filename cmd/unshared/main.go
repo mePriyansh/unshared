@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"slices"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 type Config struct {
@@ -167,6 +169,25 @@ func main() {
 		} else {
 			fmt.Fprintln(os.Stderr, "The child uts failed with error:", utsError)
 		}
+		// If cfg.Hostname is empty, skip all of this
+		if cfg.Hostname != "" {
+			// Set the hostname: cfg.Hostname converted to []byte.
+			hostErr := unix.Sethostname([]byte(cfg.Hostname))
+			// On error, print it to stderr and exit 1
+			if hostErr != nil {
+				fmt.Fprintln(os.Stderr, "Hostname was not set due to", hostErr)
+				os.Exit(1)
+			}
+		}
+		// Read the hostname back from the system and print it. On error, print it to stderr and exit 1
+		hostReadValue, hostReadErr := os.Hostname()
+		if hostReadErr != nil {
+			fmt.Fprintln(os.Stderr, "Error:", hostReadErr)
+			os.Exit(1)
+		} else {
+			fmt.Println("Child's Hostname:", hostReadValue)
+		}
+
 	case "--help":
 		usage(os.Stdout)
 
