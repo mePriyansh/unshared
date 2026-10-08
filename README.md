@@ -3,21 +3,17 @@
 A container runtime built directly on Linux kernel primitives, and an inspector
 for the isolation state of any running process.
 
-**What it does today:** parses the command line for both verbs and prints the
-parsed configuration. `run` then starts a second copy of itself as a hidden
-`child` process, in its own new PID and UTS namespaces, and hands it everything
-after `run`. The child prints what it received, parses it with the same flags
-as `run` and prints its own parsed configuration, then prints its own PID and UTS
-namespace links, so they can be compared with the host's. If `--hostname` is
-given, the child sets it inside its own UTS namespace and prints the name read
-back from the system; the host's hostname is unchanged. The child refuses to run
-unless it is PID 1 - the first process of the new PID namespace that only `run`
-creates - so `unshared child` typed by hand exits with an error instead of acting
-on the host. Last, the child replaces itself with your command, so the command
-runs as PID 1 with that hostname, and `unshared` exits with your command's exit
-code. `run` needs root for now. It mounts nothing
-yet, so the command still sees the host's filesystem. Everything below marked
-`Not started` is not yet built.
+**What it does today:** `run` parses its flags, then starts a second copy of
+itself as a hidden `child` process, in its own new PID and UTS namespaces, and
+hands it everything after `run`. The child parses the same flags, sets
+`--hostname` inside its own UTS namespace - the host's hostname is unchanged -
+and then replaces itself with your command, which runs as PID 1. `unshared`
+exits with your command's exit code. The child refuses to run unless it is PID 1
+- the first process of the new PID namespace that only `run` creates - so
+`unshared child` typed by hand exits with an error instead of acting on the
+host. `run` needs root for now. It mounts nothing yet, so the command still sees
+the host's filesystem. `inspect` parses its arguments, prints them and stops.
+Everything below marked `Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
 assembled out of namespaces, an overlay filesystem, `pivot_root` and cgroups,
@@ -56,43 +52,35 @@ unshared run [OPTIONS] -- COMMAND
 unshared inspect PID [--json] [--watch]
 ```
 
-Today `inspect` stops after parsing. `run` parses, then re-executes its own
-binary through `/proc/self/exe` as a hidden `child`, in new PID and UTS
-namespaces, and hands it everything after `run`. This is the whole of what `run`
-currently does:
+Today `inspect` stops after parsing. `run` re-executes its own binary through
+`/proc/self/exe` as a hidden `child`, in new PID and UTS namespaces, and the child
+becomes your command. This is what `run` currently does:
 
 ```
-$ sudo unshared run --hostname box --memory 256M -- /bin/sh
-After parse: {Rootfs:./rootfs Memory:256M Hostname:box Net:host Cpus:0.5 Pids:0 Command:[/bin/sh]}
-[/proc/self/exe child --hostname box --memory 256M -- /bin/sh]
-Child parses: {Rootfs:./rootfs Memory:256M Hostname:box Net:host Cpus:0.5 Pids:0 Command:[/bin/sh]}
-pid:[4026533513]
-uts:[4026533512]
-Child's Hostname: box
+$ sudo unshared run --hostname box -- /bin/sh
 sh-5.3# hostname
 box
 sh-5.3# echo $$
 1
-sh-5.3# exit
+sh-5.3# exit 3
+exit
+$ echo $?
+3
 ```
 
-Everything after the first line is printed by the child: its own `os.Args`,
-element 0 first; its own parse of them, which should match the parent's
-`After parse:` line exactly - a difference would mean the child's copy of the
-flags has drifted from `run`'s; its two namespace links; and its hostname, read
-back from the system after it set it. Compare the links with `ls -l /proc/self/ns/`
-on the host - a different number means a different namespace. The numbers change
-on every run. Then the child becomes your command: the `sh` prompt is `/bin/sh`,
-running as PID 1 inside the new namespaces. Run `hostname` on the host before and
-after: it prints the same name both times.
+The `sh` prompt is `/bin/sh`, running as PID 1 inside the new namespaces, with
+its own hostname. `hostname` on the host prints the same name before and after.
+`readlink /proc/self/ns/pid` inside and on the host prints different numbers -
+different namespaces. `unshared` exits with the command's own exit code.
 
-Without root, the kernel refuses to create the namespaces and the child never
-starts:
+Without root, the kernel refuses to create the namespaces, the child never
+starts, and `unshared` exits 1:
 
 ```
 $ unshared run --hostname box -- /bin/sh
-After parse: {Rootfs:./rootfs Memory:256M Hostname:box Net:host Cpus:0.5 Pids:0 Command:[/bin/sh]}
-Command finished with error: fork/exec /proc/self/exe: operation not permitted
+Child doesn't exist due to error: fork/exec /proc/self/exe: operation not permitted
+$ echo $?
+1
 ```
 
 ### `--` is required

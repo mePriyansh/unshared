@@ -85,8 +85,6 @@ func main() {
 			os.Exit(1)
 		}
 
-		fmt.Printf("After parse: %+v\n", cfg)
-
 		// 1. Build the list: os.Args from element 2 to the end, with child in front.
 		var input []string
 		input = append(input, "child")
@@ -105,8 +103,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Child doesn't exist due to error:", runErr)
 			os.Exit(1)
 		}
-		os.Exit(cmd.ProcessState.ExitCode())
 		// exit with cmd.ProcessState.ExitCode(), printing nothing
+		os.Exit(cmd.ProcessState.ExitCode())
 
 	case "inspect":
 		var cfg inspectConfig
@@ -132,13 +130,9 @@ func main() {
 			os.Exit(1)
 		}
 
-		// 1. Print its own os.Args, all of it
-		fmt.Println(os.Args)
 		// The flags: a copy of run's flag set, its flag lines, and the config they fill
 		// Find -- in the child's os.Args
 		// Parse from element 2 up to --, the same range as run, because child sits where run was
-		// Print Child parses: ... followed by the parsed value and should be same as Parent's parse and any drift means there is issue
-
 		var cfg Config
 		childCmd := flag.NewFlagSet("child", flag.ExitOnError)
 		childCmd.StringVar(&cfg.Rootfs, "rootfs", "./rootfs", "rootfs directory")
@@ -156,22 +150,6 @@ func main() {
 
 		childCmd.Parse(os.Args[2:dashIdx])
 
-		fmt.Printf("Child parses: %+v\n", cfg)
-
-		// Print its own pid and uts links - what each points to
-		pidValue, pidError := os.Readlink("/proc/self/ns/pid")
-		if pidError == nil {
-			fmt.Println(pidValue)
-		} else {
-			fmt.Fprintln(os.Stderr, "The child pid failed with error:", pidError)
-		}
-
-		utsValue, utsError := os.Readlink("/proc/self/ns/uts")
-		if utsError == nil {
-			fmt.Println(utsValue)
-		} else {
-			fmt.Fprintln(os.Stderr, "The child uts failed with error:", utsError)
-		}
 		// If cfg.Hostname is empty, skip all of this
 		if cfg.Hostname != "" {
 			// Set the hostname: cfg.Hostname converted to []byte.
@@ -181,14 +159,6 @@ func main() {
 				fmt.Fprintln(os.Stderr, "Hostname was not set due to", hostErr)
 				os.Exit(1)
 			}
-		}
-		// Read the hostname back from the system and print it. On error, print it to stderr and exit 1
-		hostReadValue, hostReadErr := os.Hostname()
-		if hostReadErr != nil {
-			fmt.Fprintln(os.Stderr, "Error:", hostReadErr)
-			os.Exit(1)
-		} else {
-			fmt.Println("Child's Hostname:", hostReadValue)
 		}
 		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
 		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
