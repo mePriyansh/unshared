@@ -99,11 +99,14 @@ func main() {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		// 3. Run, which also waits.
-		err := cmd.Run()
-		// 4. If there's an error print it
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Command finished with error: %v\n", err)
+		runErr := cmd.Run()
+		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
+		if cmd.ProcessState == nil {
+			fmt.Fprintln(os.Stderr, "Child doesn't exist due to error:", runErr)
+			os.Exit(1)
 		}
+		os.Exit(cmd.ProcessState.ExitCode())
+		// exit with cmd.ProcessState.ExitCode(), printing nothing
 
 	case "inspect":
 		var cfg inspectConfig

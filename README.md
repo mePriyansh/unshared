@@ -14,7 +14,8 @@ back from the system; the host's hostname is unchanged. The child refuses to run
 unless it is PID 1 - the first process of the new PID namespace that only `run`
 creates - so `unshared child` typed by hand exits with an error instead of acting
 on the host. Last, the child replaces itself with your command, so the command
-runs as PID 1 with that hostname. `run` needs root for now. It mounts nothing
+runs as PID 1 with that hostname, and `unshared` exits with your command's exit
+code. `run` needs root for now. It mounts nothing
 yet, so the command still sees the host's filesystem. Everything below marked
 `Not started` is not yet built.
 
@@ -121,12 +122,12 @@ its row reads Done.
 | # | Component | What it will do | Status |
 |---|---|---|---|
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
-| A2 | Namespace creation | Give the process its own PID and UTS namespaces | In progress - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, as root. Passing its exit code back out is next |
+| A2 | Namespace creation | Give the process its own PID and UTS namespaces | In progress - as root: your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Running without root is still open |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | Not started |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | Not started |
-| A7 | Process exec and reap | Execute the command, propagate its exit code, leave no zombies | Not started |
+| A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | Not started |
 | A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | Not started |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
