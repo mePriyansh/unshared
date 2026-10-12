@@ -105,6 +105,14 @@ func main() {
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
+
+		// Create the folder which will consist of cgroup.procs
+		folderErr := os.Mkdir(cgPath, 0755)
+		// if error then exit with error 1 and the reason why folder was not created
+		if folderErr != nil {
+			fmt.Fprintln(os.Stderr, "Folder was not created due to following error:", folderErr)
+			os.Exit(1)
+		}
 		// 3. Run, which also waits.
 		runErr := cmd.Run()
 		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
