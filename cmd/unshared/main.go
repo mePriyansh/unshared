@@ -13,9 +13,9 @@ import (
 )
 
 type Config struct {
-	Rootfs, Memory, Hostname, Net string
-	Cpus                          float64
-	Pids                          int64
+	Rootfs, Memory, Hostname, Net, CgPath string
+	Cpus                                  float64
+	Pids                                  int64
 	// Command will be filled from os.Args by hand unlike others being filed by flags
 	Command []string
 }
@@ -85,11 +85,20 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Get parent's PID
+		pPid := os.Getpid()
+		// Build the path from the parent's ID: /sys/fs/cgroup/unshared-<parent PID>
+		cgPath := fmt.Sprint("/sys/fs/cgroup/unshared-", pPid)
 		// 1. Build the list: os.Args from element 2 to the end, with child in front.
 		var input []string
 		input = append(input, "child")
+		// Append flag name then flag path
+		input = append(input, "--cg-path")
+		input = append(input, cgPath)
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
+		// Print parent's PID
+		fmt.Println("Parent's PID:", pPid)
 		// Request new PID and UTS namespaces for the child
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS}
 		// 2. Connect the three streams to the parent's own.
@@ -142,6 +151,8 @@ func main() {
 		childCmd.Int64Var(&cfg.Pids, "pids", 0, "max processes, 0 means unlimited")
 		//hostname — empty means do not call sethostname; a new UTS namespace inherits a copy of the parent's hostname
 		childCmd.StringVar(&cfg.Hostname, "hostname", "", "UTS hostname, empty leaves the host's")
+		// cg-path to get the flag path from the parent
+		childCmd.StringVar(&cfg.CgPath, "cg-path", "", "cgroup path, empty means limit not defined")
 		//net — host is the default CLONE_NEWNET, afterwards none will be default
 		childCmd.StringVar(&cfg.Net, "net", "host", "network mode, host only till CLONE_NEWNET")
 		dashIdx := slices.Index(os.Args, "--")
@@ -149,7 +160,8 @@ func main() {
 		cfg.Command = os.Args[dashIdx+1:]
 
 		childCmd.Parse(os.Args[2:dashIdx])
-
+		//Print the path the child got
+		fmt.Println("The child's path:", cfg.CgPath)
 		// If cfg.Hostname is empty, skip all of this
 		if cfg.Hostname != "" {
 			// Set the hostname: cfg.Hostname converted to []byte.
