@@ -113,6 +113,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Folder was not created due to following error:", folderErr)
 			os.Exit(1)
 		}
+
+		// write the cfg.Memory value to memory.max
+		memErr := os.WriteFile(cgPath+"/memory.max", []byte(cfg.Memory), 0644)
+		// if error print the error and exit with 1
+		if memErr != nil {
+			fmt.Fprintln(os.Stderr, "Memory max value writing failed due to:", memErr)
+			os.Exit(1)
+		}
+
 		// 3. Run, which also waits.
 		runErr := cmd.Run()
 		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
