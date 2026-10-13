@@ -136,6 +136,24 @@ func main() {
 			}
 		}
 
+		// declare windows constant
+		const cpuWindow = 100000
+		// get the cpus value and convert it to budget 0.5*100000
+		cpuBudget := cfg.Cpus * cpuWindow
+		// covert the float value to int to string
+		cpuVal := int(cpuBudget)
+		// get budget and windows and both  (budget windows)
+		budWin := strconv.Itoa(cpuVal) + " " + strconv.Itoa(cpuWindow)
+		// covert string to []byte
+		budWinByte := []byte(budWin)
+		// write byte into path
+		cpuErr := os.WriteFile(cgPath+"/cpu.max", budWinByte, 0644)
+		// if error print the error and exit with 1
+		if cpuErr != nil {
+			fmt.Fprintln(os.Stderr, "CPU max value failed due to:", cpuErr)
+			os.Exit(1)
+		}
+
 		// 3. Run, which also waits.
 		runErr := cmd.Run()
 		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
