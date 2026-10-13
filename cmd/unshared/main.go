@@ -221,6 +221,14 @@ func main() {
 				os.Exit(1)
 			}
 		}
+
+		// write 1 into folder's(CgPath) cgroup.procs
+		cgErr := os.WriteFile(cfg.CgPath+"/cgroup.procs", []byte("1"), 0644)
+		// error then print and exit 1
+		if cgErr != nil {
+			fmt.Fprintln(os.Stderr, "cgroup.procs was not updated due to:", cgErr)
+			os.Exit(1)
+		}
 		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
 		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
 		// 2. If that line ever returns, print the error and exit 1.
