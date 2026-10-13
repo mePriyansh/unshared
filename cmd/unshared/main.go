@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -120,6 +121,19 @@ func main() {
 		if memErr != nil {
 			fmt.Fprintln(os.Stderr, "Memory max value writing failed due to:", memErr)
 			os.Exit(1)
+		}
+
+		// check if the pid value != 0
+		if cfg.Pids != 0 {
+			// convert the value of pid from int64 to string to []byte
+			pidByte := []byte(strconv.FormatInt(cfg.Pids, 10))
+			// then update pids.max to pid value
+			pidErr := os.WriteFile(cgPath+"/pids.max", pidByte, 0644)
+			// for error print the error and exit with 1
+			if pidErr != nil {
+				fmt.Fprintln(os.Stderr, "Pids max value failed due to:", pidErr)
+				os.Exit(1)
+			}
 		}
 
 		// 3. Run, which also waits.
