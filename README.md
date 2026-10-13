@@ -7,11 +7,15 @@ for the isolation state of any running process.
 itself as a hidden `child` process, in its own new PID and UTS namespaces, and
 hands it everything after `run`. The child parses the same flags, sets
 `--hostname` inside its own UTS namespace - the host's hostname is unchanged -
-and then replaces itself with your command, which runs as PID 1. `unshared`
-exits with your command's exit code. The child refuses to run unless it is PID 1
-- the first process of the new PID namespace that only `run` creates - so
-`unshared child` typed by hand exits with an error instead of acting on the
-host. `run` needs root for now. It mounts nothing yet, so the command still sees
+and then replaces itself with your command, which runs as PID 1. Before the
+child starts, the parent creates a cgroup v2 folder for the run and writes
+`--memory`, `--pids` and `--cpus` into it; the child joins that cgroup before it
+becomes your command, so the command and everything it starts run under those
+limits from their first instruction. When the command ends, the parent removes
+the cgroup and exits with your command's exit code. The child refuses to run
+unless it is PID 1 - the first process of the new PID namespace that only `run`
+creates - so `unshared child` typed by hand exits with an error instead of acting
+on the host. `run` needs root for now. It mounts nothing yet, so the command still sees
 the host's filesystem. `inspect` parses its arguments, prints them and stops.
 Everything below marked `Not started` is not yet built.
 
@@ -25,8 +29,10 @@ machine.
 
 - Linux
 - Go 1.26.5
-- root, for now - creating PID and UTS namespaces needs privilege. Running
-  without root is planned, through a user namespace
+- root, for now - creating PID and UTS namespaces and cgroups needs privilege.
+  Running without root is planned, through a user namespace
+- cgroup v2, mounted at `/sys/fs/cgroup`, with the `memory`, `cpu` and `pids`
+  controllers enabled for child cgroups
 
 ## Build
 
@@ -83,6 +89,57 @@ $ echo $?
 1
 ```
 
+### Limits
+
+`run` makes one cgroup per run, `/sys/fs/cgroup/unshared-<PID>`, named after its
+own PID. The kernel enforces the limits; `unshared` only writes them:
+
+| Flag | File | Written as |
+|---|---|---|
+| `--memory 50M` | `memory.max` | `50M` - the kernel stores it in bytes, `52428800` |
+| | `memory.swap.max` | `0` - always, so a process at its memory limit is killed instead of being pushed into swap |
+| `--pids 10` | `pids.max` | `10`; with `--pids 0` the file is left at `max`, no limit |
+| `--cpus 0.5` | `cpu.max` | `50000 100000` - 50 ms of CPU in every 100 ms window |
+
+```
+$ sudo unshared run --memory 50M -- /bin/sh
+sh-5.3# tail /dev/zero
+Killed                     tail /dev/zero
+```
+
+and from the host, the cgroup's `memory.events` shows `oom_kill 1`. Under
+`--pids 10`, once ten processes are running inside, the next fails with `fork:
+Resource temporarily unavailable`; under `--cpus 0.5`, a busy loop shows about
+50% of one CPU in `top`.
+
+Without `memory.swap.max` at `0`, `memory.max` caps RAM only: a memory hog under
+`--memory 50M` held 50 MiB of RAM and pushed over 5 GiB into swap without ever
+being killed.
+
+If writing any limit fails, `run` prints the error, removes the cgroup and exits 1
+without starting your command - it never runs with a limit missing. If removing
+the cgroup fails after your command has ended, `run` prints how to remove it by
+hand and still exits with your command's code.
+
+### Zombies inside the container - a known gap
+
+Your command is PID 1 inside the container, so collecting the exit status of
+processes orphaned inside it - reaping them - is your command's job, not
+`unshared`'s. A shell does it. Most programs do not:
+
+```
+$ sudo unshared run -- /bin/sh -c 'sleep 1 & exec sleep 30'
+```
+
+After a second, the host's `ps` shows the finished `sleep 1` as `Z`,
+`<defunct>`, under the container's PID 1, `sleep 30`, for the rest of the run.
+It goes only when PID 1 exits and the kernel ends the namespace. A long-running
+PID 1 that never reaps would collect zombies for its whole life, each holding a
+PID - under `--pids` they count against the limit. `unshared` itself is reaped
+correctly: no zombie is ever left on the host. The fix is an init process as
+PID 1 that runs your command beneath it and reaps everything, as `tini` and
+`docker --init` do; it is planned as `--init`.
+
 ### `--` is required
 
 Everything before `--` belongs to `unshared`; everything after it is the command
@@ -110,13 +167,13 @@ its row reads Done.
 | # | Component | What it will do | Status |
 |---|---|---|---|
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
-| A2 | Namespace creation | Give the process its own PID and UTS namespaces | In progress - as root: your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Running without root is still open |
+| A2 | Namespace creation | Give the process its own PID and UTS namespaces | **Done, as root** - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Running without root is planned |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | Not started |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
-| A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | Not started |
-| A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | Not started |
-| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | Not started |
+| A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
+| A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done on the host; open inside** - `unshared` reaps its own child, and exit codes come through. Zombies inside the container are not reaped - see the known gap; `--init` is planned |
+| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - the cgroup is removed on a normal exit and when a limit fails to write. Ctrl-C still leaves it behind |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
 process's namespaces, cgroup limits and mounts is scheduled after Phase A.
