@@ -120,6 +120,8 @@ func main() {
 		// if error print the error and exit with 1
 		if memErr != nil {
 			fmt.Fprintln(os.Stderr, "Memory max value writing failed due to:", memErr)
+			// delete the folder if error is there
+			os.Remove(cgPath)
 			os.Exit(1)
 		}
 
@@ -132,6 +134,8 @@ func main() {
 			// for error print the error and exit with 1
 			if pidErr != nil {
 				fmt.Fprintln(os.Stderr, "Pids max value failed due to:", pidErr)
+				// delete the folder if error is there
+				os.Remove(cgPath)
 				os.Exit(1)
 			}
 		}
@@ -151,11 +155,18 @@ func main() {
 		// if error print the error and exit with 1
 		if cpuErr != nil {
 			fmt.Fprintln(os.Stderr, "CPU max value failed due to:", cpuErr)
+			// delete the folder if error is there
+			os.Remove(cgPath)
 			os.Exit(1)
 		}
 
 		// 3. Run, which also waits.
 		runErr := cmd.Run()
+		// delete the folder after run
+		removeErr := os.Remove(cgPath)
+		if removeErr != nil {
+			fmt.Fprintln(os.Stderr, "folder removal failed due to ", removeErr, "error. Please use rmdir", cgPath)
+		}
 		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
 		if cmd.ProcessState == nil {
 			fmt.Fprintln(os.Stderr, "Child doesn't exist due to error:", runErr)
