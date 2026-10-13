@@ -125,6 +125,15 @@ func main() {
 			os.Exit(1)
 		}
 
+		// write 0 to memory.swap.max
+		memMaxErr := os.WriteFile(cgPath+"/memory.swap.max", []byte("0"), 0644)
+		// if error print error and remove folder and exit 1
+		if memMaxErr != nil {
+			fmt.Fprintln(os.Stderr, "Memory Swap Max writing failed due to:", memMaxErr)
+			os.Remove(cgPath)
+			os.Exit(1)
+		}
+
 		// check if the pid value != 0
 		if cfg.Pids != 0 {
 			// convert the value of pid from int64 to string to []byte
