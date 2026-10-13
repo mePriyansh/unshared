@@ -98,8 +98,6 @@ func main() {
 		input = append(input, cgPath)
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
-		// Print parent's PID
-		fmt.Println("Parent's PID:", pPid)
 		// Request new PID and UTS namespaces for the child
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS}
 		// 2. Connect the three streams to the parent's own.
@@ -229,8 +227,6 @@ func main() {
 		cfg.Command = os.Args[dashIdx+1:]
 
 		childCmd.Parse(os.Args[2:dashIdx])
-		//Print the path the child got
-		fmt.Println("The child's path:", cfg.CgPath)
 		// If cfg.Hostname is empty, skip all of this
 		if cfg.Hostname != "" {
 			// Set the hostname: cfg.Hostname converted to []byte.
