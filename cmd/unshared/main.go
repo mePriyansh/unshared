@@ -17,6 +17,8 @@ type Config struct {
 	Rootfs, Memory, Hostname, Net, CgPath string
 	Cpus                                  float64
 	Pids                                  int64
+	// Init with bool type needed
+	Init bool
 	// Command will be filled from os.Args by hand unlike others being filed by flags
 	Command []string
 }
@@ -49,6 +51,8 @@ func main() {
 	case "run":
 		var cfg Config
 		runCmd := flag.NewFlagSet("run", flag.ExitOnError)
+		// init flag to be added
+		runCmd.BoolVar(&cfg.Init, "init", false, "clear orphan process")
 		runCmd.StringVar(&cfg.Rootfs, "rootfs", "./rootfs", "rootfs directory")
 		runCmd.StringVar(&cfg.Memory, "memory", "256M", "memory limit")
 		runCmd.Float64Var(&cfg.Cpus, "cpus", 0.5, "CPU limit")
@@ -211,6 +215,8 @@ func main() {
 		// Parse from element 2 up to --, the same range as run, because child sits where run was
 		var cfg Config
 		childCmd := flag.NewFlagSet("child", flag.ExitOnError)
+		// Init flag to be added
+		childCmd.BoolVar(&cfg.Init, "init", false, "clear orphan process")
 		childCmd.StringVar(&cfg.Rootfs, "rootfs", "./rootfs", "rootfs directory")
 		childCmd.StringVar(&cfg.Memory, "memory", "256M", "memory limit")
 		childCmd.Float64Var(&cfg.Cpus, "cpus", 0.5, "CPU limit")
@@ -227,6 +233,9 @@ func main() {
 		cfg.Command = os.Args[dashIdx+1:]
 
 		childCmd.Parse(os.Args[2:dashIdx])
+		// Print the values to check
+		fmt.Println("Init value:", cfg.Init)
+
 		// If cfg.Hostname is empty, skip all of this
 		if cfg.Hostname != "" {
 			// Set the hostname: cfg.Hostname converted to []byte.
