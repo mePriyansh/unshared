@@ -265,8 +265,8 @@ func main() {
 			cmd.Stderr = os.Stderr
 			// Run
 			initErr := cmd.Run()
-			// never started: print it and exit 1. Otherwise: exit with the command's code
 			if cmd.ProcessState == nil {
+				// never started: print it and exit 1. Otherwise: exit with the command's code
 				fmt.Fprintln(os.Stderr, "The process didn't start due to:", initErr)
 				os.Exit(1)
 			}
