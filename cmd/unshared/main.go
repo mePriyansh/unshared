@@ -254,6 +254,25 @@ func main() {
 			fmt.Fprintln(os.Stderr, "cgroup.procs was not updated due to:", cgErr)
 			os.Exit(1)
 		}
+
+		// check if the init flag exist or not
+		if cfg.Init {
+			// build the command from cfg.Command: the program, then its arguments;
+			cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
+			// connect the three streams;
+			cmd.Stdin = os.Stdin
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			// Run
+			initErr := cmd.Run()
+			// never started: print it and exit 1. Otherwise: exit with the command's code
+			if cmd.ProcessState == nil {
+				fmt.Fprintln(os.Stderr, "The process didn't start due to:", initErr)
+				os.Exit(1)
+			}
+			os.Exit(cmd.ProcessState.ExitCode())
+
+		}
 		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
 		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
 		// 2. If that line ever returns, print the error and exit 1.
