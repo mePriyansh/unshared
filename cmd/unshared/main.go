@@ -176,6 +176,10 @@ func main() {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt)
 		// goroutine waits on channel for ctrl+C to come
+		go func() {
+			cVal := <-ch
+			fmt.Println(cVal)
+		}()
 		// print when ctrl+C comes
 		// SIGKIL the command
 		// 3. Run, which also waits.
