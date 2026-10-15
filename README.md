@@ -54,6 +54,7 @@ unshared run [OPTIONS] -- COMMAND
     --pids N             max processes         (0 means unlimited)
     --hostname NAME      UTS hostname          (default: inherits the host's)
     --net {none,host}    network mode          (host)
+    --init               run an init as PID 1 that reaps orphans (off)
 
 unshared inspect PID [--json] [--watch]
 ```
@@ -121,11 +122,11 @@ without starting your command - it never runs with a limit missing. If removing
 the cgroup fails after your command has ended, `run` prints how to remove it by
 hand and still exits with your command's code.
 
-### Zombies inside the container - a known gap
+### Zombies inside the container, and `--init`
 
-Your command is PID 1 inside the container, so collecting the exit status of
-processes orphaned inside it - reaping them - is your command's job, not
-`unshared`'s. A shell does it. Most programs do not:
+By default your command is PID 1 inside the container, so collecting the exit
+status of processes orphaned inside it - reaping them - is your command's job,
+not `unshared`'s. A shell does it. Most programs do not:
 
 ```
 $ sudo unshared run -- /bin/sh -c 'sleep 1 & exec sleep 30'
@@ -136,9 +137,23 @@ After a second, the host's `ps` shows the finished `sleep 1` as `Z`,
 It goes only when PID 1 exits and the kernel ends the namespace. A long-running
 PID 1 that never reaps would collect zombies for its whole life, each holding a
 PID - under `--pids` they count against the limit. `unshared` itself is reaped
-correctly: no zombie is ever left on the host. The fix is an init process as
-PID 1 that runs your command beneath it and reaps everything, as `tini` and
-`docker --init` do; it is planned as `--init`.
+correctly: no zombie is ever left on the host.
+
+`--init` closes the gap, as `tini` and `docker --init` do. `unshared`'s own child
+stays PID 1 instead of becoming your command: it starts the command beneath it,
+then waits in a loop for *any* child to die - `wait4` with a PID of -1 - so every
+orphan handed to PID 1 is collected the moment it dies. When the child that dies
+is your command, the init exits with your command's exit code.
+
+```
+$ sudo unshared run --init -- /bin/sh -c '(sleep 1 &); exec sleep 30'
+```
+
+leaves no `Z` in the host's `ps`. Under `--init` your command is not PID 1 -
+`echo $$` prints a small number above 1, because the Go runtime's threads take the
+first PIDs. Not handled yet: forwarding signals to the command, which `tini` also
+does, and a command killed by a signal - `unshared` then exits 255 rather than the
+shell's 128 plus the signal number.
 
 ### `--` is required
 
@@ -172,7 +187,7 @@ its row reads Done.
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
-| A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done on the host; open inside** - `unshared` reaps its own child, and exit codes come through. Zombies inside the container are not reaped - see the known gap; `--init` is planned |
+| A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
 | A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - the cgroup is removed on a normal exit and when a limit fails to write. Ctrl-C still leaves it behind |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
