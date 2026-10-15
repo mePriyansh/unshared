@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strconv"
 	"syscall"
@@ -171,6 +172,12 @@ func main() {
 			os.Exit(1)
 		}
 
+		// create a channel where SIGINT will arrive
+		ch := make(chan os.Signal, 1)
+		signal.Notify(ch, os.Interrupt)
+		// goroutine waits on channel for ctrl+C to come
+		// print when ctrl+C comes
+		// SIGKIL the command
 		// 3. Run, which also waits.
 		runErr := cmd.Run()
 		// delete the folder after run
@@ -178,6 +185,7 @@ func main() {
 		if removeErr != nil {
 			fmt.Fprintln(os.Stderr, "folder removal failed due to ", removeErr, "error. Please use rmdir", cgPath)
 		}
+		// exit for ctrl+c with code 130
 		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
 		if cmd.ProcessState == nil {
 			fmt.Fprintln(os.Stderr, "Child doesn't exist due to error:", runErr)
