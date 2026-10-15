@@ -273,30 +273,24 @@ func main() {
 			}
 			// Keep command's PID
 			commandPid := cmd.Process.Pid
-			// one wait for any child then print the PID that died
 			// create loop that goes on unless stopped by something
+			// define a variable to hold WaitStatus
+			var waitValue unix.WaitStatus
 			for {
 				// inside loop wait for any child and print its reapedPid
-				reapedPid, reapError := unix.Wait4(-1, nil, 0, nil)
-				if reapError == nil {
-					fmt.Println("Reaped Pid:", reapedPid)
-				} else {
+				// hand that varible to Wait4 as pointer
+				reapedPid, reapError := unix.Wait4(-1, &waitValue, 0, nil)
+				if reapError != nil {
 					fmt.Fprintln(os.Stderr, "Reaping error:", reapError)
+					os.Exit(1)
 				}
 				// if reapedPid == commandPid stop the loop or reapError is there
 				if commandPid == reapedPid || reapError != nil {
 					break
 				}
 			}
-			fmt.Println("Command Pid:", commandPid)
-			// keep exit cases
-			/*if cmd.ProcessState == nil {
-				// never started: print it and exit 1. Otherwise: exit with the command's code
-				fmt.Fprintln(os.Stderr, "The process didn't start due to:", initErr)
-				os.Exit(1)
-			}
-			os.Exit(cmd.ProcessState.ExitCode())*/
-			os.Exit(1)
+			// use the WaitStatus variable exit with exit code instad of temp one
+			os.Exit(waitValue.ExitStatus())
 		}
 		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
 		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
