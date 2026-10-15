@@ -274,11 +274,19 @@ func main() {
 			// Keep command's PID
 			commandPid := cmd.Process.Pid
 			// one wait for any child then print the PID that died
-			reapedPid, reapError := unix.Wait4(-1, nil, 0, nil)
-			if reapError == nil {
-				fmt.Println("Reaped Pid:", reapedPid)
-			} else {
-				fmt.Fprintln(os.Stderr, "Reaping failed due to", reapError)
+			// create loop that goes on unless stopped by something
+			for {
+				// inside loop wait for any child and print its reapedPid
+				reapedPid, reapError := unix.Wait4(-1, nil, 0, nil)
+				if reapError == nil {
+					fmt.Println("Reaped Pid:", reapedPid)
+				} else {
+					fmt.Fprintln(os.Stderr, "Reaping error:", reapError)
+				}
+				// if reapedPid == commandPid stop the loop or reapError is there
+				if commandPid == reapedPid || reapError != nil {
+					break
+				}
 			}
 			fmt.Println("Command Pid:", commandPid)
 			// keep exit cases
