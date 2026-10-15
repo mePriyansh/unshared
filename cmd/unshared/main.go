@@ -179,6 +179,7 @@ func main() {
 		go func() {
 			cVal := <-ch
 			fmt.Println(cVal)
+			cmd.Process.Kill()
 		}()
 		// print when ctrl+C comes
 		// SIGKIL the command
