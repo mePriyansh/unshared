@@ -233,9 +233,6 @@ func main() {
 		cfg.Command = os.Args[dashIdx+1:]
 
 		childCmd.Parse(os.Args[2:dashIdx])
-		// Print the values to check
-		fmt.Println("Init value:", cfg.Init)
-
 		// If cfg.Hostname is empty, skip all of this
 		if cfg.Hostname != "" {
 			// Set the hostname: cfg.Hostname converted to []byte.
@@ -263,8 +260,6 @@ func main() {
 			cmd.Stdin = os.Stdin
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
-			// Run
-			//initErr := cmd.Run()
 			// Swap Run for Start, if Start fails then command never started
 			initErr := cmd.Start()
 			if initErr != nil {
