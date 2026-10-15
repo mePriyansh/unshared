@@ -118,7 +118,12 @@ Without `memory.swap.max` at `0`, `memory.max` caps RAM only: a memory hog under
 being killed.
 
 If writing any limit fails, `run` prints the error, removes the cgroup and exits 1
-without starting your command - it never runs with a limit missing. If removing
+without starting your command - it never runs with a limit missing.
+
+Ctrl-C while your command runs: `run` takes the interrupt itself instead of dying of
+it, kills the command with SIGKILL - your command is PID 1 inside, and PID 1 ignores a
+SIGINT it has no handler for - removes the cgroup, and exits 130, as a shell does.
+An interactive shell inside takes Ctrl-C at its own prompt and carries on. If removing
 the cgroup fails after your command has ended, `run` prints how to remove it by
 hand and still exits with your command's code.
 
@@ -155,6 +160,13 @@ first PIDs. Not handled yet: forwarding signals to the command, which `tini` als
 does, and a command killed by a signal - `unshared` then exits 255 rather than the
 shell's 128 plus the signal number.
 
+### Commands need a full path - a known bug
+
+Without `--init`, give the command as a full path: `unshared run -- /usr/bin/sleep 5`,
+not `sleep 5`. The child replaces itself with your command through `execve`, which does
+not search `$PATH`, so a bare name fails with `no such file or directory`. With `--init`
+a bare name works. A fix is next.
+
 ### `--` is required
 
 Everything before `--` belongs to `unshared`; everything after it is the command
@@ -188,7 +200,7 @@ its row reads Done.
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
 | A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
-| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - the cgroup is removed on a normal exit and when a limit fails to write. Ctrl-C still leaves it behind |
+| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - **the cgroup half is done**: removed on a normal exit, when a limit fails to write, and on Ctrl-C, which exits 130. The overlay half waits for A3 |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
 process's namespaces, cgroup limits and mounts is scheduled after Phase A.
