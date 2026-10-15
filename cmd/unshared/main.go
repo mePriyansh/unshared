@@ -264,14 +264,31 @@ func main() {
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
 			// Run
-			initErr := cmd.Run()
-			if cmd.ProcessState == nil {
+			//initErr := cmd.Run()
+			// Swap Run for Start, if Start fails then command never started
+			initErr := cmd.Start()
+			if initErr != nil {
+				fmt.Fprintln(os.Stderr, "Start failed due to error:", initErr)
+				os.Exit(1)
+			}
+			// Keep command's PID
+			commandPid := cmd.Process.Pid
+			// one wait for any child then print the PID that died
+			reapedPid, reapError := unix.Wait4(-1, nil, 0, nil)
+			if reapError == nil {
+				fmt.Println("Reaped Pid:", reapedPid)
+			} else {
+				fmt.Fprintln(os.Stderr, "Reaping failed due to", reapError)
+			}
+			fmt.Println("Command Pid:", commandPid)
+			// keep exit cases
+			/*if cmd.ProcessState == nil {
 				// never started: print it and exit 1. Otherwise: exit with the command's code
 				fmt.Fprintln(os.Stderr, "The process didn't start due to:", initErr)
 				os.Exit(1)
 			}
-			os.Exit(cmd.ProcessState.ExitCode())
-
+			os.Exit(cmd.ProcessState.ExitCode())*/
+			os.Exit(1)
 		}
 		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
 		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
