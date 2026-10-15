@@ -175,14 +175,15 @@ func main() {
 		// create a channel where SIGINT will arrive
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt)
+		// create one more one-slot channel for CtrlC happened
+		happenCh := make(chan bool, 1)
 		// goroutine waits on channel for ctrl+C to come
 		go func() {
-			cVal := <-ch
-			fmt.Println(cVal)
+			<-ch
+			// send the second channel here
+			happenCh <- true
 			cmd.Process.Kill()
 		}()
-		// print when ctrl+C comes
-		// SIGKIL the command
 		// 3. Run, which also waits.
 		runErr := cmd.Run()
 		// delete the folder after run
@@ -191,6 +192,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "folder removal failed due to ", removeErr, "error. Please use rmdir", cgPath)
 		}
 		// exit for ctrl+c with code 130
+		select {
+		case <-happenCh:
+			os.Exit(130)
+		default:
+		}
 		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
 		if cmd.ProcessState == nil {
 			fmt.Fprintln(os.Stderr, "Child doesn't exist due to error:", runErr)
