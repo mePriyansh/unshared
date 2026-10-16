@@ -160,12 +160,19 @@ first PIDs. Not handled yet: forwarding signals to the command, which `tini` als
 does, and a command killed by a signal - `unshared` then exits 255 rather than the
 shell's 128 plus the signal number.
 
-### Commands need a full path - a known bug
+### Finding your command
 
-Without `--init`, give the command as a full path: `unshared run -- /usr/bin/sleep 5`,
-not `sleep 5`. The child replaces itself with your command through `execve`, which does
-not search `$PATH`, so a bare name fails with `no such file or directory`. With `--init`
-a bare name works. A fix is next.
+A bare name like `sleep` is searched for in `$PATH`, the way a shell does, by the child
+just before it becomes your command - so once the container has its own filesystem, the
+search runs in that filesystem, not the host's. A name with a `/` is used as it is. A
+name found nowhere exits 127, the shell's "command not found":
+
+```
+$ sudo unshared run -- nosuchprog
+Full path was not resolved due to exec: "nosuchprog": executable file not found in $PATH
+$ echo $?
+127
+```
 
 ### `--` is required
 
