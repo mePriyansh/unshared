@@ -306,8 +306,16 @@ func main() {
 			// use the WaitStatus variable exit with exit code instad of temp one
 			os.Exit(waitValue.ExitStatus())
 		}
-		// 1. Swap the child's program for cfg.Command: argv0 is element 0, argv is all of it, envv is the current environment.
-		childSwapErr := unix.Exec(cfg.Command[0], cfg.Command, os.Environ())
+
+		// search $PATH for cfg.command[0]
+		fullPath, pathErr := exec.LookPath(cfg.Command[0])
+		// if error print error message and exit 127
+		if pathErr != nil {
+			fmt.Fprintln(os.Stderr, "Full path was not resolved due to", pathErr)
+			os.Exit(127)
+		}
+		// full path found then exec will use full path
+		childSwapErr := unix.Exec(fullPath, cfg.Command, os.Environ())
 		// 2. If that line ever returns, print the error and exit 1.
 		if childSwapErr != nil {
 			fmt.Fprintln(os.Stderr, childSwapErr, "caused the fail")
