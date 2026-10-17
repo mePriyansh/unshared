@@ -93,8 +93,17 @@ func main() {
 
 		// Get parent's PID
 		pPid := os.Getpid()
+		// Get the parent's uid and gid
+		pUid := os.Getuid()
+		// pGid := os.Getgid()
+		// update the cgpath to new one if without root
 		// Build the path from the parent's ID: /sys/fs/cgroup/unshared-<parent PID>
-		cgPath := fmt.Sprint("/sys/fs/cgroup/unshared-", pPid)
+		var cgPath string
+		if pUid == 0 {
+			cgPath = fmt.Sprint("/sys/fs/cgroup/unshared-", pPid)
+		} else {
+			cgPath = fmt.Sprintf("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/unshared-%d", pUid, pUid, pPid)
+		}
 		// 1. Build the list: os.Args from element 2 to the end, with child in front.
 		var input []string
 		input = append(input, "child")
@@ -104,12 +113,13 @@ func main() {
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
 		// Request new PID and UTS namespaces for the child
+		// check if rootless then add User namespace else continue with same
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS}
+		// map uid and gid
 		// 2. Connect the three streams to the parent's own.
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-
 		// Create the folder which will consist of cgroup.procs
 		folderErr := os.Mkdir(cgPath, 0755)
 		// if error then exit with error 1 and the reason why folder was not created
