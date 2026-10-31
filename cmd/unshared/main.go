@@ -95,7 +95,7 @@ func main() {
 		pPid := os.Getpid()
 		// Get the parent's uid and gid
 		pUid := os.Getuid()
-		// pGid := os.Getgid()
+		pGid := os.Getgid()
 		// update the cgpath to new one if without root
 		// Build the path from the parent's ID: /sys/fs/cgroup/unshared-<parent PID>
 		var cgPath string
@@ -117,6 +117,8 @@ func main() {
 		// check if rootless then add User namespace else continue with same
 		if pUid != 0 {
 			cmd.SysProcAttr.Cloneflags |= syscall.CLONE_NEWUSER
+			cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: pUid, Size: 1}}
+			cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: pGid, Size: 1}}
 		}
 		// map uid and gid
 		// 2. Connect the three streams to the parent's own.
