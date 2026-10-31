@@ -113,8 +113,11 @@ func main() {
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
 		// Request new PID and UTS namespaces for the child
-		// check if rootless then add User namespace else continue with same
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS}
+		// check if rootless then add User namespace else continue with same
+		if pUid != 0 {
+			cmd.SysProcAttr.Cloneflags |= syscall.CLONE_NEWUSER
+		}
 		// map uid and gid
 		// 2. Connect the three streams to the parent's own.
 		cmd.Stdin = os.Stdin
