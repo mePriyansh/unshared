@@ -64,6 +64,20 @@ func main() {
 		//net — host is the default CLONE_NEWNET, afterwards none will be default
 		runCmd.StringVar(&cfg.Net, "net", "host", "network mode, host only till CLONE_NEWNET")
 		dashIdx := slices.Index(os.Args, "--")
+		// search in range in case of --, args after run upto --, without -- all the args after run and -h  after -- belong to command
+		var helpVal []string
+		if dashIdx == -1 {
+			helpVal = os.Args[2:]
+		} else {
+			helpVal = os.Args[2:dashIdx]
+		}
+		// check whether -h or --help is in range
+		if slices.Index(helpVal, "-h") != -1 || slices.Index(helpVal, "--help") != -1 {
+			// if found: send the flag set's output to stdout
+			runCmd.SetOutput(os.Stdout)
+			// parse range from line 1 so flag set prints and exit 0
+			runCmd.Parse(helpVal)
+		}
 		if dashIdx == -1 {
 			fmt.Fprintf(os.Stderr, "No %q at all\n", "--")
 			os.Exit(1)
