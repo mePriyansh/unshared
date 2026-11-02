@@ -15,8 +15,10 @@ limits from their first instruction. When the command ends, the parent removes
 the cgroup and exits with your command's exit code. The child refuses to run
 unless it is PID 1 - the first process of the new PID namespace that only `run`
 creates - so `unshared child` typed by hand exits with an error instead of acting
-on the host. `run` needs root for now. It mounts nothing yet, so the command still sees
-the host's filesystem. `inspect` parses its arguments, prints them and stops.
+on the host. Without root, the child also gets its own user namespace, where it is
+root - mapped to your own uid outside - so `run` needs no `sudo`. It mounts nothing
+yet, so the command still sees the host's filesystem. `inspect` parses its
+arguments, prints them and stops.
 Everything below marked `Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
@@ -29,10 +31,10 @@ machine.
 
 - Linux
 - Go 1.26.5
-- root, for now - creating PID and UTS namespaces and cgroups needs privilege.
-  Running without root is planned, through a user namespace
-- cgroup v2, mounted at `/sys/fs/cgroup`, with the `memory`, `cpu` and `pids`
-  controllers enabled for child cgroups
+- no root needed - without it, `run` adds a user namespace (see Running without root)
+- cgroup v2, mounted at `/sys/fs/cgroup`. As root, the `memory`, `cpu` and `pids`
+  controllers enabled for child cgroups; without root, systemd's per-user branch,
+  `user@<uid>.service`, with those controllers delegated to you
 
 ## Build
 
@@ -59,12 +61,15 @@ unshared run [OPTIONS] -- COMMAND
 unshared inspect PID [--json] [--watch]
 ```
 
+`unshared --help` lists the verbs; `unshared run -h` lists `run`'s flags. Both print
+on stdout and exit 0.
+
 Today `inspect` stops after parsing. `run` re-executes its own binary through
 `/proc/self/exe` as a hidden `child`, in new PID and UTS namespaces, and the child
 becomes your command. This is what `run` currently does:
 
 ```
-$ sudo unshared run --hostname box -- /bin/sh
+$ unshared run --hostname box -- /bin/sh
 sh-5.3# hostname
 box
 sh-5.3# echo $$
@@ -80,20 +85,30 @@ its own hostname. `hostname` on the host prints the same name before and after.
 `readlink /proc/self/ns/pid` inside and on the host prints different numbers -
 different namespaces. `unshared` exits with the command's own exit code.
 
-Without root, the kernel refuses to create the namespaces, the child never
-starts, and `unshared` exits 1:
+### Running without root
+
+Run as root, `unshared` creates the namespaces directly. Run as anyone else, the
+kernel would refuse - so `run` adds a user namespace to the same clone. The kernel
+creates it first, and inside it the child holds the privilege to create the PID and
+UTS namespaces it owns. Before the child runs, its uid and gid maps are written: 0
+inside is your own uid and gid outside, one id each.
 
 ```
-$ unshared run --hostname box -- /bin/sh
-Child doesn't exist due to error: fork/exec /proc/self/exe: operation not permitted
-$ echo $?
-1
+$ unshared run -- /bin/sh -c 'id -u; cat /proc/self/uid_map'
+0
+         0       1000          1
 ```
+
+Inside, your command is root: `id -u` prints 0 and `--hostname` works. Outside, it
+is you - the host's `ps` shows your user, never root. A host file owned by real root
+has no line in the map, so inside it shows as owned by `nobody`, 65534.
 
 ### Limits
 
-`run` makes one cgroup per run, `/sys/fs/cgroup/unshared-<PID>`, named after its
-own PID. The kernel enforces the limits; `unshared` only writes them:
+`run` makes one cgroup per run, `unshared-<PID>`, named after its own PID: as root
+under `/sys/fs/cgroup`; without root under
+`/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service`, the branch systemd
+delegates to you. The kernel enforces the limits; `unshared` only writes them:
 
 | Flag | File | Written as |
 |---|---|---|
@@ -103,7 +118,7 @@ own PID. The kernel enforces the limits; `unshared` only writes them:
 | `--cpus 0.5` | `cpu.max` | `50000 100000` - 50 ms of CPU in every 100 ms window |
 
 ```
-$ sudo unshared run --memory 50M -- /bin/sh
+$ unshared run --memory 50M -- /bin/sh
 sh-5.3# tail /dev/zero
 Killed                     tail /dev/zero
 ```
@@ -134,7 +149,7 @@ status of processes orphaned inside it - reaping them - is your command's job,
 not `unshared`'s. A shell does it. Most programs do not:
 
 ```
-$ sudo unshared run -- /bin/sh -c 'sleep 1 & exec sleep 30'
+$ unshared run -- /bin/sh -c 'sleep 1 & exec sleep 30'
 ```
 
 After a second, the host's `ps` shows the finished `sleep 1` as `Z`,
@@ -151,7 +166,7 @@ orphan handed to PID 1 is collected the moment it dies. When the child that dies
 is your command, the init exits with your command's exit code.
 
 ```
-$ sudo unshared run --init -- /bin/sh -c '(sleep 1 &); exec sleep 30'
+$ unshared run --init -- /bin/sh -c '(sleep 1 &); exec sleep 30'
 ```
 
 leaves no `Z` in the host's `ps`. Under `--init` your command is not PID 1 -
@@ -168,7 +183,7 @@ search runs in that filesystem, not the host's. A name with a `/` is used as it 
 name found nowhere exits 127, the shell's "command not found":
 
 ```
-$ sudo unshared run -- nosuchprog
+$ unshared run -- nosuchprog
 Full path was not resolved due to exec: "nosuchprog": executable file not found in $PATH
 $ echo $?
 127
@@ -201,7 +216,7 @@ its row reads Done.
 | # | Component | What it will do | Status |
 |---|---|---|---|
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
-| A2 | Namespace creation | Give the process its own PID and UTS namespaces | **Done, as root** - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Running without root is planned |
+| A2 | Namespace creation | Give the process its own PID and UTS namespaces | **Done, with or without root** - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Without root, a user namespace too: root inside, your own uid outside |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | Not started |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
