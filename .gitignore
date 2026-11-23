@@ -9,3 +9,5 @@
 /upper/
 /work/
 /merged/
+# one folder per run, ./unshared-<PID>, until A8b removes them
+/unshared-*/
