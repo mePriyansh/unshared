@@ -15,9 +15,9 @@ import (
 )
 
 type Config struct {
-	Rootfs, Memory, Hostname, Net, CgPath string
-	Cpus                                  float64
-	Pids                                  int64
+	Rootfs, Memory, Hostname, Net, CgPath, OverlayPath string
+	Cpus                                               float64
+	Pids                                               int64
 	// Init with bool type needed
 	Init bool
 	// Command will be filled from os.Args by hand unlike others being filed by flags
@@ -118,12 +118,19 @@ func main() {
 		} else {
 			cgPath = fmt.Sprintf("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/unshared-%d", pUid, pUid, pPid)
 		}
+		// Build the path from PID: ./unshared-<PID>
+		overlayPath := fmt.Sprint("./unshared-", pPid)
+
 		// 1. Build the list: os.Args from element 2 to the end, with child in front.
 		var input []string
 		input = append(input, "child")
 		// Append flag name then flag path
 		input = append(input, "--cg-path")
 		input = append(input, cgPath)
+		// Add overlay path and path to child's args
+		input = append(input, "--overlay-path")
+		input = append(input, overlayPath)
+
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
 		// Request new PID and UTS namespaces for the child
@@ -201,6 +208,15 @@ func main() {
 			os.Exit(1)
 		}
 
+		// make the folder
+		overFolderErr := os.Mkdir(overlayPath, 0755)
+		// if it fails then remove cgroup folder and print the error and exit 1
+		if overFolderErr != nil {
+			os.Remove(cgPath)
+			fmt.Fprintln(os.Stderr, "Overlay folder creation failed due to:", overFolderErr)
+			os.Exit(1)
+		}
+
 		// create a channel where SIGINT will arrive
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt)
@@ -274,6 +290,8 @@ func main() {
 		childCmd.StringVar(&cfg.Hostname, "hostname", "", "UTS hostname, empty leaves the host's")
 		// cg-path to get the flag path from the parent
 		childCmd.StringVar(&cfg.CgPath, "cg-path", "", "cgroup path, empty means limit not defined")
+		// overlay-path to get the path of overlay
+		childCmd.StringVar(&cfg.OverlayPath, "overlay-path", "", "overlay path")
 		//net — host is the default CLONE_NEWNET, afterwards none will be default
 		childCmd.StringVar(&cfg.Net, "net", "host", "network mode, host only till CLONE_NEWNET")
 		dashIdx := slices.Index(os.Args, "--")
