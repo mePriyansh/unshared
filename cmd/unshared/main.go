@@ -336,6 +336,11 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Add the overlay options strings
+		overlayStr := "lowerdir=" + cfg.Rootfs + ",upperdir=" + cfg.OverlayPath + "/upper,workdir=" + cfg.OverlayPath + "/work"
+		// Print the options strings
+		fmt.Println(overlayStr)
+
 		// check if the init flag exist or not
 		if cfg.Init {
 			// build the command from cfg.Command: the program, then its arguments;
