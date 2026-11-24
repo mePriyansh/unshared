@@ -338,8 +338,14 @@ func main() {
 
 		// Add the overlay options strings
 		overlayStr := "lowerdir=" + cfg.Rootfs + ",upperdir=" + cfg.OverlayPath + "/upper,workdir=" + cfg.OverlayPath + "/work"
-		// Print the options strings
-		fmt.Println(overlayStr)
+
+		// call the mount with mapped params
+		mountErr := unix.Mount("overlay", cfg.OverlayPath+"/merged", "overlay", 0, overlayStr)
+		// if error the print the error and exit 1
+		if mountErr != nil {
+			fmt.Fprintln(os.Stderr, "Mounting failed due to:", mountErr)
+			os.Exit(1)
+		}
 
 		// check if the init flag exist or not
 		if cfg.Init {
