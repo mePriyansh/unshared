@@ -16,8 +16,11 @@ the cgroup and exits with your command's exit code. The child refuses to run
 unless it is PID 1 - the first process of the new PID namespace that only `run`
 creates - so `unshared child` typed by hand exits with an error instead of acting
 on the host. Without root, the child also gets its own user namespace, where it is
-root - mapped to your own uid outside - so `run` needs no `sudo`. It mounts nothing
-yet, so the command still sees the host's filesystem. `inspect` parses its
+root - mapped to your own uid outside - so `run` needs no `sudo`. Each run gets its
+own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS whose lower layer is
+`--rootfs` (default `./rootfs`), with changes landing in a per-run upper layer inside
+`./unshared-<PID>/`. The command still sees the host's `/` until A4 (`pivot_root`),
+so the overlay is reached by path at `./unshared-<PID>/merged`. `inspect` parses its
 arguments, prints them and stops.
 Everything below marked `Not started` is not yet built.
 
@@ -102,6 +105,22 @@ $ unshared run -- /bin/sh -c 'id -u; cat /proc/self/uid_map'
 Inside, your command is root: `id -u` prints 0 and `--hostname` works. Outside, it
 is you - the host's `ps` shows your user, never root. A host file owned by real root
 has no line in the map, so inside it shows as owned by `nobody`, 65534.
+
+### The overlay rootfs
+
+Each run receives its own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS
+whose lower layer is `--rootfs` (default `./rootfs`). The parent checks that `--rootfs`
+exists before creating any cgroup or filesystem resources. The child creates a private
+run folder `./unshared-<PID>/` containing `upper`, `work`, and `merged`, then mounts the
+overlay at `./unshared-<PID>/merged`:
+
+*   **Copy-on-write:** Writes to `./unshared-<PID>/merged` land in `upper/`, leaving
+    `./rootfs` completely clean and read-only across concurrent runs.
+*   **Whiteouts on delete:** Deleting a file through `merged` does not touch `./rootfs`;
+    the Linux kernel creates a character device with major/minor `0, 0` in `upper/`
+    to mask the file.
+*   **Host isolation:** Because the mount occurs inside the child's private mount
+    namespace, the host never sees the overlay mount in `/proc/self/mountinfo`.
 
 ### Limits
 
@@ -217,12 +236,12 @@ its row reads Done.
 |---|---|---|---|
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
 | A2 | Namespace creation | Give the process its own PID and UTS namespaces | **Done, with or without root** - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Without root, a user namespace too: root inside, your own uid outside |
-| A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | Not started |
+| A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | **Done** - each run mounts an OverlayFS at `./unshared-<PID>/merged` in its own mount namespace; writes land in upper, deletes leave a `0, 0` whiteout, lowerdir stays clean |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
 | A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
-| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - **the cgroup half is done**: removed on a normal exit, when a limit fails to write, and on Ctrl-C, which exits 130. The overlay half waits for A3 |
+| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - **the cgroup half is done**: removed on a normal exit, when a limit fails to write, and on Ctrl-C, which exits 130. The overlay half (A8b) removes `./unshared-<PID>/` on exit |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
 process's namespaces, cgroup limits and mounts is scheduled after Phase A.
