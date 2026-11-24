@@ -134,7 +134,8 @@ func main() {
 		input = append(input, os.Args[2:]...)
 		cmd := exec.Command("/proc/self/exe", input...)
 		// Request new PID and UTS namespaces for the child
-		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS}
+		// Request a new Mount Namespace for child as well
+		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS | syscall.CLONE_NEWNS}
 		// check if rootless then add User namespace else continue with same
 		if pUid != 0 {
 			cmd.SysProcAttr.Cloneflags |= syscall.CLONE_NEWUSER
