@@ -105,6 +105,13 @@ func main() {
 			os.Exit(1)
 		}
 
+		// check if cfg.Rootfs exists
+		_, rootErr := os.Stat(cfg.Rootfs)
+		// if error then print error to stderr naming cfg.Rootfs and exit
+		if rootErr != nil {
+			fmt.Fprintln(os.Stderr, "Rootfs doesn't exist, Error:", rootErr)
+			os.Exit(1)
+		}
 		// Get parent's PID
 		pPid := os.Getpid()
 		// Get the parent's uid and gid
