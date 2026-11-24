@@ -276,8 +276,6 @@ func main() {
 		}
 
 		// The flags: a copy of run's flag set, its flag lines, and the config they fill
-		// Find -- in the child's os.Args
-		// Parse from element 2 up to --, the same range as run, because child sits where run was
 		var cfg Config
 		childCmd := flag.NewFlagSet("child", flag.ExitOnError)
 		// Init flag to be added
@@ -295,10 +293,10 @@ func main() {
 		childCmd.StringVar(&cfg.OverlayPath, "overlay-path", "", "overlay path")
 		//net — host is the default CLONE_NEWNET, afterwards none will be default
 		childCmd.StringVar(&cfg.Net, "net", "host", "network mode, host only till CLONE_NEWNET")
+		// Find -- in the child's os.Args
 		dashIdx := slices.Index(os.Args, "--")
-
 		cfg.Command = os.Args[dashIdx+1:]
-
+		// Parse from element 2 up to --, the same range as run, because child sits where run was
 		childCmd.Parse(os.Args[2:dashIdx])
 		// If cfg.Hostname is empty, skip all of this
 		if cfg.Hostname != "" {
@@ -316,6 +314,25 @@ func main() {
 		// error then print and exit 1
 		if cgErr != nil {
 			fmt.Fprintln(os.Stderr, "cgroup.procs was not updated due to:", cgErr)
+			os.Exit(1)
+		}
+
+		// make upper, work, merged folder inside cfg.OverlayPath with 0755; if error, print to stderr, exit 1
+		upperErr := os.Mkdir(cfg.OverlayPath+"/upper", 0755)
+		if upperErr != nil {
+			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", upperErr)
+			os.Exit(1)
+		}
+
+		workErr := os.Mkdir(cfg.OverlayPath+"/work", 0755)
+		if workErr != nil {
+			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", workErr)
+			os.Exit(1)
+		}
+
+		mergeErr := os.Mkdir(cfg.OverlayPath+"/merged", 0755)
+		if mergeErr != nil {
+			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", mergeErr)
 			os.Exit(1)
 		}
 
