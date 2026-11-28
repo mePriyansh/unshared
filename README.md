@@ -12,7 +12,8 @@ child starts, the parent creates a cgroup v2 folder for the run and writes
 `--memory`, `--pids` and `--cpus` into it; the child joins that cgroup before it
 becomes your command, so the command and everything it starts run under those
 limits from their first instruction. When the command ends, the parent removes
-the cgroup and exits with your command's exit code. The child refuses to run
+the cgroup and the per-run `./unshared-<PID>/` directory, and exits with your
+command's exit code. The child refuses to run
 unless it is PID 1 - the first process of the new PID namespace that only `run`
 creates - so `unshared child` typed by hand exits with an error instead of acting
 on the host. Without root, the child also gets its own user namespace, where it is
@@ -121,6 +122,11 @@ overlay at `./unshared-<PID>/merged`:
     to mask the file.
 *   **Host isolation:** Because the mount occurs inside the child's private mount
     namespace, the host never sees the overlay mount in `/proc/self/mountinfo`.
+*   **Cleanup on exit:** When the child ends (normally or via Ctrl-C), the kernel
+    destroys its private mount namespace and unmounts the overlay automatically. The
+    parent then walks `./unshared-<PID>/` to set directory permissions to `0755`
+    (OverlayFS creates `work/work` with mode `0000`, which would otherwise fail
+    recursive removal once non-empty) and removes `./unshared-<PID>/` recursively.
 
 ### Limits
 
@@ -156,10 +162,10 @@ without starting your command - it never runs with a limit missing.
 
 Ctrl-C while your command runs: `run` takes the interrupt itself instead of dying of
 it, kills the command with SIGKILL - your command is PID 1 inside, and PID 1 ignores a
-SIGINT it has no handler for - removes the cgroup, and exits 130, as a shell does.
-An interactive shell inside takes Ctrl-C at its own prompt and carries on. If removing
-the cgroup fails after your command has ended, `run` prints how to remove it by
-hand and still exits with your command's code.
+SIGINT it has no handler for - removes the cgroup and `./unshared-<PID>/`, and exits
+130, as a shell does. An interactive shell inside takes Ctrl-C at its own prompt and
+carries on. If removing the cgroup or overlay folder fails after your command has ended,
+`run` prints how to remove it by hand and still exits with your command's code.
 
 ### Zombies inside the container, and `--init`
 
@@ -241,7 +247,7 @@ its row reads Done.
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
 | A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
-| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | In progress - **the cgroup half is done**: removed on a normal exit, when a limit fails to write, and on Ctrl-C, which exits 130. The overlay half (A8b) removes `./unshared-<PID>/` on exit |
+| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | **Done** - cgroup removed on normal exit, limit-write failure, and Ctrl-C (exits 130); overlay mount tears down with the child's private mount namespace, and `./unshared-<PID>/` is cleaned up recursively on exit (setting `0755` on directories first so `0000` `work/work` deletes cleanly) |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
 process's namespaces, cgroup limits and mounts is scheduled after Phase A.
