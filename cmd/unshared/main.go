@@ -4,9 +4,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"syscall"
@@ -244,6 +246,34 @@ func main() {
 		if removeErr != nil {
 			fmt.Fprintln(os.Stderr, "folder removal failed due to ", removeErr, "error. Please use rmdir", cgPath)
 		}
+		// 1. call directory-tree traversal starting at overlayPath with a callback taking (path, d, err) and returning error
+		walkDirErr := filepath.WalkDir(overlayPath, func(path string, d fs.DirEntry, err error) error {
+			// 2. inside callback: if incoming err is non-nil, return err
+			if err != nil {
+				return err
+			}
+			// 3. inside callback: if entry d is a directory, change path's permissions to 0755; if that errors, return the error
+			if d.IsDir() {
+				dirErr := os.Chmod(path, 0755)
+				if dirErr != nil {
+					fmt.Fprintln(os.Stderr, "Can't change the path permission:", dirErr)
+				}
+			}
+			// 4. inside callback: return nil to keep traversing
+			return nil
+		})
+		// 5. after traversal: if traversal returned an error, print it to stderr (no exit; fall through to os.RemoveAll)
+		if walkDirErr != nil {
+			fmt.Fprintln(os.Stderr, "Can't go through the path:", walkDirErr)
+		}
+
+		// delete overlayPath and everything inside it
+		allRemErr := os.RemoveAll(overlayPath)
+		// if error then print the error and manual cleanup hint to stderr, no need to exit as next are exits only
+		if allRemErr != nil {
+			fmt.Fprintln(os.Stderr, "Error in cleanup due to", allRemErr, "Please try rm -rf", overlayPath)
+		}
+
 		// exit for ctrl+c with code 130
 		select {
 		case <-happenCh:
