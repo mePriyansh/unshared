@@ -29,7 +29,7 @@ Everything below marked `Not started` is not yet built.
 assembled out of namespaces, an overlay filesystem, `pivot_root` and cgroups,
 one visible step at a time. `inspect` is meant to be genuinely useful: a way to
 answer "why did this container get OOMKilled" against a real process on a real
-machine.
+machine. Not hardened or intended for production use.
 
 ## Requirements
 
@@ -111,9 +111,9 @@ has no line in the map, so inside it shows as owned by `nobody`, 65534.
 
 Each run receives its own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS
 whose lower layer is `--rootfs` (default `./rootfs`). The parent checks that `--rootfs`
-exists before creating any cgroup or filesystem resources. The child creates a private
-run folder `./unshared-<PID>/` containing `upper`, `work`, and `merged`, then mounts the
-overlay at `./unshared-<PID>/merged`:
+exists before creating any cgroup or filesystem resources. The parent creates a
+private run folder `./unshared-<PID>/`; the child creates `upper`, `work`, and
+`merged` inside it and mounts the overlay at `./unshared-<PID>/merged`:
 
 *   **Copy-on-write:** Writes to `./unshared-<PID>/merged` land in `upper/`, leaving
     `./rootfs` completely clean and read-only across concurrent runs.
