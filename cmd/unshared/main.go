@@ -399,6 +399,14 @@ func main() {
 			os.Exit(1)
 		}
 
+		// change the working directory to / which was originally merged
+		dirErr := os.Chdir("/")
+		// if error the stderr and print error and exit 1
+		if dirErr != nil {
+			fmt.Fprintln(os.Stderr, "Current working directory was not changed:", dirErr)
+			os.Exit(1)
+		}
+
 		// check if the init flag exist or not
 		if cfg.Init {
 			// build the command from cfg.Command: the program, then its arguments;
