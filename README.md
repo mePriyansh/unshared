@@ -20,8 +20,8 @@ on the host. Without root, the child also gets its own user namespace, where it 
 root - mapped to your own uid outside - so `run` needs no `sudo`. Each run gets its
 own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS whose lower layer is
 `--rootfs` (default `./rootfs`), with changes landing in a per-run upper layer inside
-`./unshared-<PID>/`. The command still sees the host's `/` until A4 (`pivot_root`),
-so the overlay is reached by path at `./unshared-<PID>/merged`. `inspect` parses its
+`./unshared-<PID>/`, and switches `/` to that overlay with `pivot_root`, unmounting
+the old host root so the host filesystem is unreachable. `inspect` parses its
 arguments, prints them and stops.
 Everything below marked `Not started` is not yet built.
 
@@ -127,6 +127,27 @@ private run folder `./unshared-<PID>/`; the child creates `upper`, `work`, and
     parent then walks `./unshared-<PID>/` to set directory permissions to `0755`
     (OverlayFS creates `work/work` with mode `0000`, which would otherwise fail
     recursive removal once non-empty) and removes `./unshared-<PID>/` recursively.
+
+### Switching `/` with `pivot_root`
+
+After mounting the overlay at `merged`, the child makes that overlay the container's
+`/` and removes the host filesystem from its mount namespace before starting the
+command:
+
+1. Creates `old_root` inside `merged` (lands in `upper/`, leaving `./rootfs` untouched).
+2. Calls `unix.PivotRoot(merged, merged+"/old_root")`, swapping `merged` onto `/` and
+   moving the old host root mount onto `/old_root`.
+3. Sets a standard container `PATH` (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`)
+   so bare commands resolve inside Alpine even when the host `PATH` omits `/bin`, then
+   runs `os.Chdir("/")` to move its working directory off `/old_root`.
+4. Unmounts `/old_root` with `unix.MNT_DETACH` (detaching all stacked host submounts
+   marked `MNT_LOCKED` inside the user namespace as one subtree) and removes the
+   empty `/old_root` directory with `unix.Rmdir`.
+
+Inside the container, `/` is Alpine, host paths like `/home/<user>` are unreachable,
+and `/proc/<PID>/mountinfo` on the host shows only the single `overlay` mount at `/`.
+Note: `/proc` is not remounted yet (`A5`), and `./rootfs/dev` has no `/dev` device nodes
+(for memory-limit testing without `/dev/zero`, use an in-memory command such as `awk`).
 
 ### Limits
 
@@ -243,7 +264,7 @@ its row reads Done.
 | A1 | CLI skeleton | Parse both verbs, their flags, and the command after `--` | **Done** |
 | A2 | Namespace creation | Give the process its own PID and UTS namespaces | **Done, with or without root** - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Without root, a user namespace too: root inside, your own uid outside |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | **Done** - each run mounts an OverlayFS at `./unshared-<PID>/merged` in its own mount namespace; writes land in upper, deletes leave a `0, 0` whiteout, lowerdir stays clean |
-| A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | Not started |
+| A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | **Done** - child pivots `merged` to `/`, sets container `PATH`, `chdir("/")`, detaches `/old_root` with `MNT_DETACH` (stacked `MNT_LOCKED` host submounts), and removes `/old_root`; host `mountinfo` shows only `/` (`overlay`) |
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
 | A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
