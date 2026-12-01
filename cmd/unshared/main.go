@@ -345,7 +345,6 @@ func main() {
 				os.Exit(1)
 			}
 		}
-
 		// write 1 into folder's(CgPath) cgroup.procs
 		cgErr := os.WriteFile(cfg.CgPath+"/cgroup.procs", []byte("1"), 0644)
 		// error then print and exit 1
@@ -353,29 +352,24 @@ func main() {
 			fmt.Fprintln(os.Stderr, "cgroup.procs was not updated due to:", cgErr)
 			os.Exit(1)
 		}
-
 		// make upper, work, merged folder inside cfg.OverlayPath with 0755; if error, print to stderr, exit 1
 		upperErr := os.Mkdir(cfg.OverlayPath+"/upper", 0755)
 		if upperErr != nil {
 			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", upperErr)
 			os.Exit(1)
 		}
-
 		workErr := os.Mkdir(cfg.OverlayPath+"/work", 0755)
 		if workErr != nil {
 			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", workErr)
 			os.Exit(1)
 		}
-
 		mergeErr := os.Mkdir(cfg.OverlayPath+"/merged", 0755)
 		if mergeErr != nil {
 			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", mergeErr)
 			os.Exit(1)
 		}
-
 		// Add the overlay options strings
 		overlayStr := "lowerdir=" + cfg.Rootfs + ",upperdir=" + cfg.OverlayPath + "/upper,workdir=" + cfg.OverlayPath + "/work"
-
 		// call the mount with mapped params
 		mountErr := unix.Mount("overlay", cfg.OverlayPath+"/merged", "overlay", 0, overlayStr)
 		// if error the print the error and exit 1
@@ -383,11 +377,25 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Mounting failed due to:", mountErr)
 			os.Exit(1)
 		}
-
 		// make old_root folder inside /merged with 0755 perms if error print to stderr and exit 1
 		rootErr := os.Mkdir(cfg.OverlayPath+"/merged/old_root", 0755)
 		if rootErr != nil {
 			fmt.Fprintln(os.Stderr, "Old root directory creation error:", rootErr)
+			os.Exit(1)
+		}
+		// call root-pivot operation with two paths and capture error
+		pivotErr := unix.PivotRoot(cfg.OverlayPath+"/merged", cfg.OverlayPath+"/merged/old_root")
+		// if error then stderr and print and exit 1
+		if pivotErr != nil {
+			fmt.Fprintln(os.Stderr, "Pivot of root directory failed:", pivotErr)
+			os.Exit(1)
+		}
+
+		// set PATH to /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+		pathErr := os.Setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+		// if error then stderr and print error and exit 1
+		if pathErr != nil {
+			fmt.Fprintln(os.Stderr, "Error in setting up the path:", pathErr)
 			os.Exit(1)
 		}
 
