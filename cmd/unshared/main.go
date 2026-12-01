@@ -407,6 +407,14 @@ func main() {
 			os.Exit(1)
 		}
 
+		// unmount the old_root
+		unmountErr := unix.Unmount("/old_root", unix.MNT_DETACH)
+		// if error then stderr and print error and exit 1
+		if unmountErr != nil {
+			fmt.Fprintln(os.Stderr, "Unmounting failed due to:", unmountErr)
+			os.Exit(1)
+		}
+
 		// check if the init flag exist or not
 		if cfg.Init {
 			// build the command from cfg.Command: the program, then its arguments;
