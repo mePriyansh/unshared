@@ -384,6 +384,13 @@ func main() {
 			os.Exit(1)
 		}
 
+		// make old_root folder inside /merged with 0755 perms if error print to stderr and exit 1
+		rootErr := os.Mkdir(cfg.OverlayPath+"/merged/old_root", 0755)
+		if rootErr != nil {
+			fmt.Fprintln(os.Stderr, "Old root directory creation error:", rootErr)
+			os.Exit(1)
+		}
+
 		// check if the init flag exist or not
 		if cfg.Init {
 			// build the command from cfg.Command: the program, then its arguments;
