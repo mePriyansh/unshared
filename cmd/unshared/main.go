@@ -415,6 +415,14 @@ func main() {
 			os.Exit(1)
 		}
 
+		// delete the unmounted old_root folder
+		rmDirErr := unix.Rmdir("/old_root")
+		// if error the stderr and print error and exit 1
+		if rmDirErr != nil {
+			fmt.Fprintln(os.Stderr, "Old root directory removal error:", rmDirErr)
+			os.Exit(1)
+		}
+
 		// check if the init flag exist or not
 		if cfg.Init {
 			// build the command from cfg.Command: the program, then its arguments;
