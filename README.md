@@ -27,7 +27,7 @@ its arguments, prints them and stops.
 Everything below marked `Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
-assembled out of namespaces, an overlay filesystem, `pivot_root` and cgroups,
+assembled out of namespaces, an overlay filesystem, `pivot_root`, `/proc` and cgroups,
 one visible step at a time. `inspect` is meant to be genuinely useful: a way to
 answer "why did this container get OOMKilled" against a real process on a real
 machine. Not hardened or intended for production use.
@@ -50,6 +50,17 @@ go build -o unshared ./cmd/unshared
 Run the binary directly rather than through `go run`: `go run` prints a failed
 program's exit status as text and then exits 1 itself, so it cannot be used to
 check what `unshared` returns.
+
+### Rootfs
+
+`unshared run` defaults `--rootfs` to `./rootfs` (gitignored). Populate it with an
+unpacked Alpine root filesystem before your first run — either via Docker:
+
+```
+mkdir -p rootfs && docker export $(docker create alpine) | tar -x -C ./rootfs
+```
+
+or by downloading and unpacking an Alpine minirootfs tarball into `./rootfs`.
 
 ## Usage
 
@@ -75,18 +86,17 @@ becomes your command. This is what `run` currently does:
 
 ```
 $ unshared run --hostname box -- /bin/sh
-sh-5.3# hostname
+/ # hostname
 box
-sh-5.3# echo $$
+/ # echo $$
 1
-sh-5.3# exit 3
-exit
+/ # exit 3
 $ echo $?
 3
 ```
 
-The `sh` prompt is `/bin/sh`, running as PID 1 inside the new namespaces, with
-its own hostname. `hostname` on the host prints the same name before and after.
+`/bin/sh` runs as PID 1 inside the Alpine rootfs and new namespaces, with its own
+hostname and `/proc` view. `hostname` on the host prints the same name before and after.
 `readlink /proc/self/ns/pid` inside and on the host prints different numbers -
 different namespaces. `unshared` exits with the command's own exit code.
 
@@ -112,9 +122,13 @@ has no line in the map, so inside it shows as owned by `nobody`, 65534.
 
 Each run receives its own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS
 whose lower layer is `--rootfs` (default `./rootfs`). The parent checks that `--rootfs`
-exists before creating any cgroup or filesystem resources. The parent creates a
-private run folder `./unshared-<PID>/`; the child creates `upper`, `work`, and
-`merged` inside it and mounts the overlay at `./unshared-<PID>/merged`:
+exists and is a directory before creating any cgroup or filesystem resources. The parent
+creates a private run folder `./unshared-<PID>/`; before creating or mounting the
+overlay, the child recursively marks `/` private (`unix.Mount("", "/", "",
+unix.MS_PRIVATE|unix.MS_REC, "")`) so mounts never propagate back to the host and
+`pivot_root` works even when run as root (`sudo`) on systemd hosts where `/` starts
+`MS_SHARED`. The child then creates `upper`, `work`, and `merged` inside `./unshared-<PID>/`
+and mounts the overlay at `./unshared-<PID>/merged`:
 
 *   **Copy-on-write:** Writes to `./unshared-<PID>/merged` land in `upper/`, leaving
     `./rootfs` completely clean and read-only across concurrent runs.
@@ -153,6 +167,14 @@ Inside the container, `/` is Alpine, host paths like `/home/<user>` are unreacha
 `/proc` reads only the container's PID namespace (`ps`, `top`, and `/proc/self/status`
 show container processes starting at PID 1 while host `ps` and `/proc/self/mountinfo` stay
 untouched), and container `/proc/self/mountinfo` shows `/` (`overlay`) and `/proc` (`proc`).
+
+```
+$ unshared run -- sh -c 'ps; true'
+PID   USER     TIME  COMMAND
+    1 root      0:00 sh -c ps; true
+    6 root      0:00 ps
+```
+
 Note: `./rootfs/dev` has no `/dev` device nodes (for memory-limit testing without `/dev/zero`,
 use an in-memory command such as `awk`).
 
@@ -172,8 +194,8 @@ delegates to you. The kernel enforces the limits; `unshared` only writes them:
 
 ```
 $ unshared run --memory 50M -- /bin/sh
-sh-5.3# tail /dev/zero
-Killed                     tail /dev/zero
+/ # awk 'BEGIN{s="a"; while(1) s=s s}'
+Killed
 ```
 
 and from the host, the cgroup's `memory.events` shows `oom_kill 1`. Under
