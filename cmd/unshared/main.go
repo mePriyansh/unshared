@@ -407,6 +407,13 @@ func main() {
 			os.Exit(1)
 		}
 
+		procErr := unix.Mount("proc", "/proc", "proc", 0, "")
+		// if error then stderr and print error and exit 1
+		if procErr != nil {
+			fmt.Fprintln(os.Stderr, "Error in mounting proc:", procErr)
+			os.Exit(1)
+		}
+
 		// unmount the old_root
 		unmountErr := unix.Unmount("/old_root", unix.MNT_DETACH)
 		// if error then stderr and print error and exit 1
