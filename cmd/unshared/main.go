@@ -108,10 +108,14 @@ func main() {
 		}
 
 		// check if cfg.Rootfs exists
-		_, rootErr := os.Stat(cfg.Rootfs)
+		rootVal, rootErr := os.Stat(cfg.Rootfs)
 		// if error then print error to stderr naming cfg.Rootfs and exit
 		if rootErr != nil {
 			fmt.Fprintln(os.Stderr, "Rootfs doesn't exist, Error:", rootErr)
+			os.Exit(1)
+		}
+		if !rootVal.IsDir() {
+			fmt.Fprintln(os.Stderr, "Error in Rootfs:", cfg.Rootfs)
 			os.Exit(1)
 		}
 		// Get parent's PID
@@ -252,9 +256,10 @@ func main() {
 			if err != nil {
 				return err
 			}
-			// 3. inside callback: if entry d is a directory, change path's permissions to 0755; if that errors, return the error
+			// 3. inside callback: if entry d is a directory, change path's permissions to 0755
 			if d.IsDir() {
 				dirErr := os.Chmod(path, 0755)
+				// if error then stderr and print the error
 				if dirErr != nil {
 					fmt.Fprintln(os.Stderr, "Can't change the path permission:", dirErr)
 				}
@@ -360,12 +365,12 @@ func main() {
 		}
 		workErr := os.Mkdir(cfg.OverlayPath+"/work", 0755)
 		if workErr != nil {
-			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", workErr)
+			fmt.Fprintln(os.Stderr, "Work folder creation failed due to:", workErr)
 			os.Exit(1)
 		}
 		mergeErr := os.Mkdir(cfg.OverlayPath+"/merged", 0755)
 		if mergeErr != nil {
-			fmt.Fprintln(os.Stderr, "Upper folder creation failed due to:", mergeErr)
+			fmt.Fprintln(os.Stderr, "Merged folder creation failed due to:", mergeErr)
 			os.Exit(1)
 		}
 		// Add the overlay options strings
@@ -457,8 +462,8 @@ func main() {
 					fmt.Fprintln(os.Stderr, "Reaping error:", reapError)
 					os.Exit(1)
 				}
-				// if reapedPid == commandPid stop the loop or reapError is there
-				if commandPid == reapedPid || reapError != nil {
+				// if reapedPid == commandPid stop the loop
+				if commandPid == reapedPid {
 					break
 				}
 			}
