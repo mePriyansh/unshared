@@ -20,9 +20,10 @@ on the host. Without root, the child also gets its own user namespace, where it 
 root - mapped to your own uid outside - so `run` needs no `sudo`. Each run gets its
 own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS whose lower layer is
 `--rootfs` (default `./rootfs`), with changes landing in a per-run upper layer inside
-`./unshared-<PID>/`, and switches `/` to that overlay with `pivot_root`, unmounting
-the old host root so the host filesystem is unreachable. `inspect` parses its
-arguments, prints them and stops.
+`./unshared-<PID>/`, switches `/` to that overlay with `pivot_root` while mounting
+a fresh container-scoped `/proc`, and unmounts the old host root so the host filesystem
+is unreachable and `ps`/`top`/`/proc/self` show container processes only. `inspect` parses
+its arguments, prints them and stops.
 Everything below marked `Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
@@ -140,14 +141,20 @@ command:
 3. Sets a standard container `PATH` (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`)
    so bare commands resolve inside Alpine even when the host `PATH` omits `/bin`, then
    runs `os.Chdir("/")` to move its working directory off `/old_root`.
-4. Unmounts `/old_root` with `unix.MNT_DETACH` (detaching all stacked host submounts
+4. Mounts a fresh `proc` filesystem at `/proc` (`unix.Mount("proc", "/proc", "proc", 0, "")`)
+   while `/old_root/proc` is still in the mount namespace — in rootless `CLONE_NEWUSER`, the
+   kernel's `mount_too_revealing()` check returns `EPERM` if `/old_root` has already been
+   detached before mounting `/proc`.
+5. Unmounts `/old_root` with `unix.MNT_DETACH` (detaching all stacked host submounts
    marked `MNT_LOCKED` inside the user namespace as one subtree) and removes the
    empty `/old_root` directory with `unix.Rmdir`.
 
 Inside the container, `/` is Alpine, host paths like `/home/<user>` are unreachable,
-and `/proc/<PID>/mountinfo` on the host shows only the single `overlay` mount at `/`.
-Note: `/proc` is not remounted yet (`A5`), and `./rootfs/dev` has no `/dev` device nodes
-(for memory-limit testing without `/dev/zero`, use an in-memory command such as `awk`).
+`/proc` reads only the container's PID namespace (`ps`, `top`, and `/proc/self/status`
+show container processes starting at PID 1 while host `ps` and `/proc/self/mountinfo` stay
+untouched), and container `/proc/self/mountinfo` shows `/` (`overlay`) and `/proc` (`proc`).
+Note: `./rootfs/dev` has no `/dev` device nodes (for memory-limit testing without `/dev/zero`,
+use an in-memory command such as `awk`).
 
 ### Limits
 
@@ -265,7 +272,7 @@ its row reads Done.
 | A2 | Namespace creation | Give the process its own PID and UTS namespaces | **Done, with or without root** - your command runs as PID 1 in its own PID and UTS namespaces, with its own hostname, and its exit code comes back out through `unshared`. Without root, a user namespace too: root inside, your own uid outside |
 | A3 | Overlayfs rootfs | Add a mount namespace, then mount lower, upper, work and merged so writes land in the upper layer and leave the lower one untouched | **Done** - each run mounts an OverlayFS at `./unshared-<PID>/merged` in its own mount namespace; writes land in upper, deletes leave a `0, 0` whiteout, lowerdir stays clean |
 | A4 | `pivot_root` | Make the rootfs the process's `/`, with the old root unmounted rather than merely detached and the host filesystem unreachable | **Done** - child pivots `merged` to `/`, sets container `PATH`, `chdir("/")`, detaches `/old_root` with `MNT_DETACH` (stacked `MNT_LOCKED` host submounts), and removes `/old_root`; host `mountinfo` shows only `/` (`overlay`) |
-| A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | Not started |
+| A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | **Done** - child mounts `proc` on `/proc` after `os.Chdir("/")` and before `unix.Unmount("/old_root", unix.MNT_DETACH)` so rootless `CLONE_NEWUSER` sees `/old_root/proc`; `ps`, `top`, `/proc/self`, and `mountinfo` show container state only, host stays untouched, and kernel tears down `/proc` with `CLONE_NEWNS` on exit |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
 | A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
 | A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | **Done** - cgroup removed on normal exit, limit-write failure, and Ctrl-C (exits 130); overlay mount tears down with the child's private mount namespace, and `./unshared-<PID>/` is cleaned up recursively on exit (setting `0755` on directories first so `0000` `work/work` deletes cleanly) |
