@@ -357,6 +357,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, "cgroup.procs was not updated due to:", cgErr)
 			os.Exit(1)
 		}
+
+		// recursively switch / propagation to private
+		propErr := unix.Mount("", "/", "", unix.MS_PRIVATE|unix.MS_REC, "")
+		// on error print to stderr and exit 1
+		if propErr != nil {
+			fmt.Fprintln(os.Stderr, "Error in changing propagation:", propErr)
+			os.Exit(1)
+		}
+
 		// make upper, work, merged folder inside cfg.OverlayPath with 0755; if error, print to stderr, exit 1
 		upperErr := os.Mkdir(cfg.OverlayPath+"/upper", 0755)
 		if upperErr != nil {
