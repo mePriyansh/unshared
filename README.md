@@ -24,7 +24,6 @@ own mount namespace (`CLONE_NEWNS`) and mounts an OverlayFS whose lower layer is
 a fresh container-scoped `/proc`, and unmounts the old host root so the host filesystem
 is unreachable and `ps`/`top`/`/proc/self` show container processes only. `inspect` parses
 its arguments, prints them and stops.
-Everything below marked `Not started` is not yet built.
 
 `run` is a teaching implementation - it exists to show how a container is
 assembled out of namespaces, an overlay filesystem, `pivot_root`, `/proc` and cgroups,
