@@ -216,6 +216,12 @@ SIGINT it has no handler for - removes the cgroup and `./unshared-<PID>/`, and e
 carries on. If removing the cgroup or overlay folder fails after your command has ended,
 `run` prints how to remove it by hand and still exits with your command's code.
 
+Ctrl-C during setup - after the cgroup folder exists but before your command starts -
+ends the same way: `run` takes the interrupt from before it creates its first folder,
+never starts your command, removes the cgroup and `./unshared-<PID>/`, and exits 130.
+If the child cannot be started at all - for example, the kernel refuses a new namespace
+because a limit is reached - `run` prints why, removes both folders and exits 1.
+
 ### Zombies inside the container, and `--init`
 
 By default your command is PID 1 inside the container, so collecting the exit
@@ -296,7 +302,7 @@ its row reads Done.
 | A5 | `/proc` remount | Make `ps`, `top` and `/proc/self` read container state instead of host state | **Done** - child mounts `proc` on `/proc` after `os.Chdir("/")` and before `unix.Unmount("/old_root", unix.MNT_DETACH)` so rootless `CLONE_NEWUSER` sees `/old_root/proc`; `ps`, `top`, `/proc/self`, and `mountinfo` show container state only, host stays untouched, and kernel tears down `/proc` with `CLONE_NEWNS` on exit |
 | A6 | cgroup v2 limits | Enforce `--memory`, `--cpus` and `--pids` - a memory hog under `--memory 50M` gets OOMKilled | **Done** - see Limits |
 | A7 | Process exec and reap | Leave no zombies - the exec and the exit code already landed in A2 | **Done** - `unshared` reaps its own child and exit codes come through; with `--init`, orphans inside the container are reaped too. Without it, reaping is the command's job |
-| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | **Done** - cgroup removed on normal exit, limit-write failure, and Ctrl-C (exits 130); overlay mount tears down with the child's private mount namespace, and `./unshared-<PID>/` is cleaned up recursively on exit (setting `0755` on directories first so `0000` `work/work` deletes cleanly) |
+| A8 | Cleanup on exit | Remove the cgroup and unmount the overlay, including on SIGINT | **Done** - cgroup removed on normal exit, limit-write failure, a failed start (exits 1), and Ctrl-C at any point, including during setup (exits 130); overlay mount tears down with the child's private mount namespace, and `./unshared-<PID>/` is cleaned up recursively on exit (setting `0755` on directories first so `0000` `work/work` deletes cleanly) |
 
 `inspect` accepts its arguments today but reports nothing yet. Reading a
 process's namespaces, cgroup limits and mounts is scheduled after Phase A.
