@@ -165,6 +165,19 @@ func main() {
 		ch := make(chan os.Signal, 1)
 		// ask the Go runtime to put SIGINT into ch instead of exiting
 		signal.Notify(ch, os.Interrupt)
+		// create one more one-slot channel for CtrlC happened
+		happenCh := make(chan bool, 1)
+		// create one more one-slot channel for waiting for child
+		waitCh := make(chan bool, 1)
+		// goroutine waits on channel for ctrl+C to come
+		go func() {
+			<-ch
+			// send the second channel here
+			happenCh <- true
+			// wait channel to receive waiting signal
+			<-waitCh
+			cmd.Process.Kill()
+		}()
 
 		// Create the folder which will consist of cgroup.procs
 		folderErr := os.Mkdir(cgPath, 0755)
@@ -237,17 +250,45 @@ func main() {
 			os.Exit(1)
 		}
 
-		// create one more one-slot channel for CtrlC happened
-		happenCh := make(chan bool, 1)
-		// goroutine waits on channel for ctrl+C to come
-		go func() {
-			<-ch
-			// send the second channel here
-			happenCh <- true
-			cmd.Process.Kill()
-		}()
-		// 3. Run, which also waits.
-		runErr := cmd.Run()
+		// look at happenCh without waiting - select with default
+		select {
+		case <-happenCh:
+			// if set: remove the cgroup folder, if error then print error and cleanup hint
+			cgRemErr := unix.Rmdir(cgPath)
+			if cgRemErr != nil {
+				fmt.Fprintln(os.Stderr, "Cgroup removal failed after Ctrl-C:", cgRemErr, "Please try with rmdir", cgPath)
+			}
+			// remove the run folder , if error then print the error and cleanup hint
+			overRemErr := unix.Rmdir(overlayPath)
+			if overRemErr != nil {
+				fmt.Fprintln(os.Stderr, "OverlayPath removal failed after Ctrl-C:", overRemErr, "Please try with rmdir", overlayPath)
+			}
+			// exit 130
+			os.Exit(130)
+		// default carry on to start
+		default:
+		}
+		// Split run into 2 parts
+		startErr := cmd.Start()
+		// if start fails: remove the cgroup folder - single-folder removal
+		if startErr != nil {
+			fmt.Fprintln(os.Stderr, "Child start failed", startErr)
+			cgRemErr := unix.Rmdir("cgPath")
+			if cgRemErr != nil {
+				fmt.Fprintln(os.Stderr, "Cgroup removal failed before child exist", cgRemErr, "Please try with rmdir cgPath")
+			}
+			// if start fail: remove overlayPath folder
+			overRemErr := unix.Rmdir("overlayPath")
+			if overRemErr != nil {
+				fmt.Fprintln(os.Stderr, "Overlay Path removal failed before child exist", overRemErr, "Please try with rmdir overlayPath")
+			}
+			os.Exit(1)
+		}
+		// send child exist message on new channel
+		waitCh <- true
+		// wait for child with Wait
+		cmd.Wait()
+
 		// delete the folder after run
 		removeErr := os.Remove(cgPath)
 		if removeErr != nil {
@@ -288,11 +329,7 @@ func main() {
 			os.Exit(130)
 		default:
 		}
-		// The child never started: cmd.ProcessState is empty, print the error to stderr, exit 1
-		if cmd.ProcessState == nil {
-			fmt.Fprintln(os.Stderr, "Child doesn't exist due to error:", runErr)
-			os.Exit(1)
-		}
+
 		// exit with cmd.ProcessState.ExitCode(), printing nothing
 		os.Exit(cmd.ProcessState.ExitCode())
 
