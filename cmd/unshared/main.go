@@ -160,6 +160,12 @@ func main() {
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
+
+		// make channel with one slot for SIGINT
+		ch := make(chan os.Signal, 1)
+		// ask the Go runtime to put SIGINT into ch instead of exiting
+		signal.Notify(ch, os.Interrupt)
+
 		// Create the folder which will consist of cgroup.procs
 		folderErr := os.Mkdir(cgPath, 0755)
 		// if error then exit with error 1 and the reason why folder was not created
@@ -231,9 +237,6 @@ func main() {
 			os.Exit(1)
 		}
 
-		// create a channel where SIGINT will arrive
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, os.Interrupt)
 		// create one more one-slot channel for CtrlC happened
 		happenCh := make(chan bool, 1)
 		// goroutine waits on channel for ctrl+C to come
