@@ -273,14 +273,14 @@ func main() {
 		// if start fails: remove the cgroup folder - single-folder removal
 		if startErr != nil {
 			fmt.Fprintln(os.Stderr, "Child start failed", startErr)
-			cgRemErr := unix.Rmdir("cgPath")
+			cgRemErr := unix.Rmdir(cgPath)
 			if cgRemErr != nil {
-				fmt.Fprintln(os.Stderr, "Cgroup removal failed before child exist", cgRemErr, "Please try with rmdir cgPath")
+				fmt.Fprintln(os.Stderr, "Cgroup removal failed before child exist", cgRemErr, "Please try with rmdir", cgPath)
 			}
 			// if start fail: remove overlayPath folder
-			overRemErr := unix.Rmdir("overlayPath")
+			overRemErr := unix.Rmdir(overlayPath)
 			if overRemErr != nil {
-				fmt.Fprintln(os.Stderr, "Overlay Path removal failed before child exist", overRemErr, "Please try with rmdir overlayPath")
+				fmt.Fprintln(os.Stderr, "Overlay Path removal failed before child exist", overRemErr, "Please try with rmdir", overlayPath)
 			}
 			os.Exit(1)
 		}
